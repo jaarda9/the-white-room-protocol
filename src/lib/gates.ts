@@ -23,6 +23,7 @@ import { addSkillLedgerEntry, getSkillLedger, isSkillCategory, reinforceSkill, t
 import type { Attributes, HunterRank } from '@/lib/types';
 import { requestSync } from '@/lib/sync-signal';
 import { GATE_TOMBSTONES_KEY, gateContentKey, mergeTombstones } from '@/lib/gate-sync';
+import { AAR_XP, PLAN_XP, type GateAAR, type MissionPlan } from '@/lib/mission-plan';
 
 export const GATES_KEY = 'wrp_gates';
 export const GATES_UPDATED_EVENT = 'wrp:gates-updated';
@@ -185,6 +186,15 @@ export interface Gate {
   updatedAt?: number;
   /** Player Gates: set once their unfinished tasks were moved to THEIA report verification. */
   reportVerified?: boolean;
+  /** Mission plan: intent, risks, PACE (mission-plan.ts). Player Gates only. */
+  missionPlan?: MissionPlan;
+  /** After-Action Review written when the Gate was cleared or breached (latest one). */
+  aar?: GateAAR;
+  /** Times a breached Gate was given a new deadline. The breach stays on the record. */
+  replans?: number;
+  /** One-time EXP for the first mission plan / AAR (edits never re-grant it). */
+  planRewarded?: boolean;
+  aarRewarded?: boolean;
 }
 
 /** One day's engagement record inside a chain-Gate's effortLog. `engaged` alone (no report/quiz
@@ -868,6 +878,55 @@ export const checkAndApplyGateBreaches = (): Gate[] => {
 
   return newlyBreached;
 };
+
+// ---------------------------------------------------------------------------------------------
+// Mission planning (mission-plan.ts): plan, After-Action Review, re-plan
+// ---------------------------------------------------------------------------------------------
+
+const updateGate = (gateId: string, change: (g: Gate) => Gate): Gate | null => {
+  const gates = getGates();
+  const gate = gates.find((g) => g.id === gateId);
+  if (!gate) return null;
+  const next = change(gate);
+  saveGates(gates.map((g) => (g.id === gateId ? next : g)));
+  return next;
+};
+
+/** Saves the mission plan. Returns the EXP granted (the first plan only), or null. */
+export const saveMissionPlan = (gateId: string, plan: MissionPlan): { gate: Gate; xp: number } | null => {
+  let xp = 0;
+  const gate = updateGate(gateId, (g) => {
+    if (!g.planRewarded) xp = PLAN_XP;
+    return { ...g, missionPlan: plan, planRewarded: true };
+  });
+  if (!gate) return null;
+  if (xp) saveUserProfile(addXP(getUserProfile(), xp, 'mental'));
+  return { gate, xp };
+};
+
+/** Saves the After-Action Review. Returns the EXP granted (the first AAR of this Gate only). */
+export const saveGateAAR = (gateId: string, aar: GateAAR): { gate: Gate; xp: number } | null => {
+  let xp = 0;
+  const gate = updateGate(gateId, (g) => {
+    if (!g.aarRewarded) xp = AAR_XP;
+    return { ...g, aar, aarRewarded: true };
+  });
+  if (!gate) return null;
+  if (xp) saveUserProfile(addXP(getUserProfile(), xp, 'mental'));
+  return { gate, xp };
+};
+
+/**
+ * A breached Gate gets a new deadline and is active again. The breach stays on the record
+ * (breachedAt, the monthly Codex count); a re-plan needs the breach AAR first, so the new plan is
+ * built on what went wrong.
+ */
+export const replanGate = (gateId: string, target: Date): Gate | null =>
+  updateGate(gateId, (g) =>
+    g.status !== 'breached' || !g.aar
+      ? g
+      : { ...g, status: 'active', targetDate: target.toISOString(), replans: (g.replans || 0) + 1 }
+  );
 
 /**
  * Gates cleared/breached within a given YYYY-MM (local calendar, matching getMonthlyRollup's

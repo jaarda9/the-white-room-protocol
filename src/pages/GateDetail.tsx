@@ -17,6 +17,8 @@ import {
   type GateClearReward,
 } from '@/lib/gates';
 import { getToDos, TODOS_UPDATED_EVENT } from '@/lib/storage';
+import { phaseLines } from '@/lib/mission-plan';
+import GateMissionPanel from '@/components/GateMissionPanel';
 import {
   isSprintMode,
   isChainWaveLocked,
@@ -168,6 +170,8 @@ export default function GateDetail() {
   const rankColor = RANK_COLOR[gate.rank] || '#9fd3ff';
   // Same count the pacing and Sprint Protocol use: calendar days left, today included.
   const daysRemaining = new Date(gate.targetDate).getTime() > Date.now() ? getDaysRemainingUntilDeadline(gate) : -1;
+  // Phase lines (mission-plan.ts): when each Wave should be done, planned back from the deadline.
+  const lines = gate.origin !== 'theia-chain' && gate.status !== 'cleared' ? phaseLines(gate.createdAt, gate.targetDate, total) : [];
 
   const handleToggleTask = (milestoneId: string, taskId: string) => {
     systemSound.playClick();
@@ -430,6 +434,10 @@ export default function GateDetail() {
             <p className="text-[11px] sm:text-xs text-white/85 leading-relaxed">{gate.bossCondition}</p>
           </div>
 
+          {/* Mission planning: intent, PACE, risks, phase lines, After-Action Review. THEIA's
+              chain directives are short training runs with their own clock, so player Gates only. */}
+          {gate.origin !== 'theia-chain' && <GateMissionPanel gate={gate} />}
+
           {/* Milestones — revealed one at a time, like dungeon floors. Seeing the whole plan
               up front invites speedrunning it in one sitting instead of actually working
               through it, so anything past the current Wave stays sealed until it clears. */}
@@ -495,6 +503,12 @@ export default function GateDetail() {
 
                     {m.hint && !m.completed && (
                       <p className="text-[10px] text-cyan-300/70 italic mt-1 pl-[22px]">↳ {m.hint}</p>
+                    )}
+                    {!m.completed && lines[i] && (
+                      <p className={`text-[9px] mt-1 pl-[22px] ${lines[i].getTime() < Date.now() ? 'text-amber-300/90' : 'text-white/40'}`}>
+                        PHASE LINE · done by {lines[i].toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                        {lines[i].getTime() < Date.now() ? ' (passed)' : ''}
+                      </p>
                     )}
 
                     {/* Only the current Wave's tasks are shown — a completed Wave collapses to
