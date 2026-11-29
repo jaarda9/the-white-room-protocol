@@ -164,6 +164,23 @@ export default function MentalLab() {
               </p>
             </div>
 
+            {/* Mental Skills Training (mental-skills.ts): breathing, thought check, rehearsal. */}
+            <button
+              onClick={() => {
+                systemSound.playClick();
+                navigate('/mental-skills');
+              }}
+              className="w-full text-left bg-[#0a1b2e]/85 border-2 border-cyan-400/50 rounded-[4px] p-4 hover:border-cyan-300 transition-all flex items-center justify-between gap-3 anime-dropdown"
+            >
+              <span>
+                <span className="block font-mono font-bold text-sm text-white tracking-wider">MENTAL SKILLS TRAINING</span>
+                <span className="block text-[11px] font-mono text-white/60 mt-0.5">
+                  Tactical breathing · thought check · mental rehearsal: performance under pressure.
+                </span>
+              </span>
+              <span className="text-xs font-mono text-[#9fd3ff] shrink-0">ENTER →</span>
+            </button>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {challenges.map((challenge) => (
                 <div

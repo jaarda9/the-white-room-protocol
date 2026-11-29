@@ -18,6 +18,7 @@ import Analytics from "./pages/Analytics";
 import SocialLab from "./pages/SocialLab";
 import PhysicalLab from "./pages/PhysicalLab";
 import MentalLab from "./pages/MentalLab";
+import MentalSkills from "./pages/MentalSkills";
 import KnowledgeLab from "./pages/KnowledgeLab";
 import KnowledgeDomain from "./pages/KnowledgeDomain";
 import Achievements from "./pages/Achievements";
@@ -108,6 +109,7 @@ const AppRoutes = () => {
       <Route path="/social-lab" element={<ProtectedRoute><SocialLab /></ProtectedRoute>} />
       <Route path="/physical-lab" element={<ProtectedRoute><PhysicalLab /></ProtectedRoute>} />
       <Route path="/mental-lab" element={<ProtectedRoute><MentalLab /></ProtectedRoute>} />
+      <Route path="/mental-skills" element={<ProtectedRoute><MentalSkills /></ProtectedRoute>} />
       <Route path="/knowledge-lab" element={<ProtectedRoute><KnowledgeLab /></ProtectedRoute>} />
       <Route path="/knowledge/:domain" element={<ProtectedRoute><KnowledgeDomain /></ProtectedRoute>} />
       <Route path="/achievements" element={<ProtectedRoute><Achievements /></ProtectedRoute>} />
