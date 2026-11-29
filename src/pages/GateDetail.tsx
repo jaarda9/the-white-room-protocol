@@ -17,7 +17,7 @@ import {
   type GateClearReward,
 } from '@/lib/gates';
 import { getToDos, TODOS_UPDATED_EVENT } from '@/lib/storage';
-import { phaseLines } from '@/lib/mission-plan';
+import { gatePhaseLines } from '@/lib/mission-plan';
 import GateMissionPanel from '@/components/GateMissionPanel';
 import {
   isSprintMode,
@@ -171,7 +171,7 @@ export default function GateDetail() {
   // Same count the pacing and Sprint Protocol use: calendar days left, today included.
   const daysRemaining = new Date(gate.targetDate).getTime() > Date.now() ? getDaysRemainingUntilDeadline(gate) : -1;
   // Phase lines (mission-plan.ts): when each Wave should be done, planned back from the deadline.
-  const lines = gate.origin !== 'theia-chain' && gate.status !== 'cleared' ? phaseLines(gate.createdAt, gate.targetDate, total) : [];
+  const lines = gate.origin !== 'theia-chain' && gate.status !== 'cleared' ? gatePhaseLines(gate) : [];
 
   const handleToggleTask = (milestoneId: string, taskId: string) => {
     systemSound.playClick();
@@ -521,12 +521,17 @@ export default function GateDetail() {
                     {m.hint && !m.completed && (
                       <p className="text-[10px] text-cyan-300/70 italic mt-1 pl-[22px]">↳ {m.hint}</p>
                     )}
-                    {!m.completed && lines[i] && (
-                      <p className={`text-[9px] mt-1 pl-[22px] ${lines[i].getTime() < Date.now() ? 'text-amber-300/90' : 'text-white/40'}`}>
-                        PHASE LINE · done by {lines[i].toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                        {lines[i].getTime() < Date.now() ? ' (passed)' : ''}
-                      </p>
-                    )}
+                    {(() => {
+                      const line = lines[i];
+                      if (m.completed || !line) return null;
+                      const passed = line.getTime() < Date.now();
+                      return (
+                        <p className={`text-[9px] mt-1 pl-[22px] ${passed ? 'text-amber-300/90' : 'text-white/40'}`}>
+                          PHASE LINE · done by {line.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                          {passed ? ' (passed)' : ''}
+                        </p>
+                      );
+                    })()}
 
                     {/* Only the current Wave's tasks are shown — a completed Wave collapses to
                         just its checkmark above, and sealed Waves aren't rendered at all. Within

@@ -218,6 +218,11 @@ export const SoloDailyQuestWindow = ({ profile, onProfileUpdated, onReturnToStat
     () => quests.filter((q) => q.type === 'physical' && !q.isChainBonus),
     [quests]
   );
+  // Declared unfit or a RED recovery day (storage.ts): the workout is optional today, not gone.
+  const optionalPhysical = useMemo(
+    () => quests.find((q) => q.type === 'physical' && q.isChainBonus && !q.rankOptional && !q.completed) || null,
+    [quests]
+  );
 
   const spiritualQuests = useMemo(
     () => quests.filter((q) => q.type === 'social' && !q.isChainBonus),
@@ -707,9 +712,13 @@ export const SoloDailyQuestWindow = ({ profile, onProfileUpdated, onReturnToStat
             </div>
 
             <div className="flex items-center gap-2.5">
-              <span className={`text-xs font-bold ${physicalDone === physicalTotal && physicalTotal > 0 ? 'text-emerald-400' : 'text-[#9fd3ff]'}`}>
-                [{physicalDone}/{physicalTotal}]
-              </span>
+              {optionalPhysical && physicalTotal === 0 ? (
+                <span className="text-xs font-bold text-amber-300">[OPTIONAL]</span>
+              ) : (
+                <span className={`text-xs font-bold ${physicalDone === physicalTotal && physicalTotal > 0 ? 'text-emerald-400' : 'text-[#9fd3ff]'}`}>
+                  [{physicalDone}/{physicalTotal}]
+                </span>
+              )}
               {expandedSections.physical ? (
                 <ChevronUp className="w-3.5 h-3.5 text-white/50" />
               ) : (
@@ -729,6 +738,9 @@ export const SoloDailyQuestWindow = ({ profile, onProfileUpdated, onReturnToStat
                   <div className="text-[11px] text-[#9fd3ff] font-mono mt-0.5">
                     [{physicalDone}/{physicalTotal} Tasks Completed Today]
                   </div>
+                  {optionalPhysical?.systemLine && physicalTotal === 0 && (
+                    <div className="text-[10px] text-amber-200/90 font-mono mt-1 leading-relaxed">{optionalPhysical.systemLine}</div>
+                  )}
                 </div>
                 <button
                   onClick={() => {

@@ -67,13 +67,15 @@ export function applyRankLoad(quests: Quest[], rank: HunterRank, dateKey: string
     if (q.origin !== 'system') return q;
     const key = getDirectiveKey(q);
     if (!key) return q;
-    // Declared unfit for training today (absences.ts declareUnfit): physical work is optional.
-    const mandatory = isMandatoryAtRank(key, rank, dateKey) && !(options.unfit && key === 'physical');
+    // Declared unfit or a RED recovery day (storage.ts): physical work is optional today. That is
+    // not a rank reason, so it gets no rankOptional label (which would also hide it).
+    const excused = Boolean(options.unfit) && key === 'physical';
+    const mandatory = isMandatoryAtRank(key, rank, dateKey) && !excused;
     const isWorkFloor = key === 'work2' || key === 'work3' || key === 'work4';
     const next: Quest = { ...q, isChainBonus: mandatory ? undefined : true };
     // Bonus Instant Dungeon floors are the classic "extra session"; every other optional
     // directive is optional because of rank, and says when it becomes required.
-    const from = !mandatory && !isWorkFloor ? mandatoryFrom(key, rank) : null;
+    const from = !mandatory && !isWorkFloor && !excused ? mandatoryFrom(key, rank) : null;
     if (from) next.rankOptional = from as Quest['rankOptional'];
     else delete next.rankOptional;
     if (!next.isChainBonus) delete next.isChainBonus;

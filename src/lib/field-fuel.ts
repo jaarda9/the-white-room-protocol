@@ -1,11 +1,12 @@
 /**
  * Long effort days: nutrition for the days a normal training-day target is far too low: a ruck
  * march, a field exercise, a selection-style day, a long hike or a race. The Hunter declares the
- * day (duration, intensity, heat); that day's targets gain the extra energy, almost all of it as
+ * day (duration, intensity, heat); that day's targets gain the extra energy, most of it as
  * carbohydrate, and the System gives a fuelling and hydration plan for before, during and after.
  *
  * Numbers follow standard sports-nutrition guidance, kept conservative:
- *   - extra energy = (MET of the effort - ~1.5 already counted in the daily target) x kg x hours;
+ *   - extra energy = (average MET of the effort - ~1.5 already counted in the daily target) x kg x
+ *     hours (x 0.85 moving time past 2 hours): a 6 h hard loaded march adds ~2,500 kcal for 75 kg;
  *   - during efforts over 90 minutes: 30-60 g carbohydrate an hour (up to 60-90 g past 2.5 h);
  *   - fluids about 0.4-0.8 L an hour (more in heat), never over ~1 L an hour (over-drinking dilutes
  *     blood sodium), with salt/electrolytes past 2 hours or in heat;
@@ -29,8 +30,12 @@ export interface EffortDay {
   loaded: boolean;
 }
 
-/** Rough METs: brisk walk / steady hike vs hard march, run or carry. A load adds ~1.5. */
-const MET: Record<EffortIntensity, number> = { moderate: 5.5, hard: 8.5 };
+/** Rough average METs over the effort: steady hike/walk vs a hard march or mixed run/walk. A load
+ * adds ~1. Deliberately average, not peak: long efforts are never at full intensity throughout. */
+const MET: Record<EffortIntensity, number> = { moderate: 5, hard: 7 };
+const LOAD_MET = 1;
+/** Efforts over 2 hours include stops: count ~85% of the time as moving. */
+const movingShare = (hours: number) => (hours > 2 ? 0.85 : 1);
 /** Activity already inside the daily target (its activity multiplier), per hour. */
 const BASELINE_MET = 1.5;
 
@@ -51,14 +56,17 @@ export interface EffortPlan {
 }
 
 export const MAX_EFFORT_HOURS = 16;
+/** Share of an effort day's extra energy given as carbohydrate; the rest is fat. */
+export const EFFORT_CARB_SHARE = 0.75;
 
 export function effortPlan(day: Pick<EffortDay, 'hours' | 'intensity' | 'heat' | 'loaded'>, bodyKg: number): EffortPlan {
   const kg = bodyKg > 30 && bodyKg < 250 ? bodyKg : 75;
   const hours = Math.max(0.5, Math.min(MAX_EFFORT_HOURS, Number(day.hours) || 0));
-  const met = MET[day.intensity] + (day.loaded ? 1.5 : 0);
-  const extraKcal = Math.round(((met - BASELINE_MET) * kg * hours) / 50) * 50;
-  // ~85% of the extra as carbohydrate: it is what long efforts burn and what the body stores least of.
-  const extraCarbs = Math.round((extraKcal * 0.85) / 4 / 5) * 5;
+  const met = MET[day.intensity] + (day.loaded ? LOAD_MET : 0);
+  const extraKcal = Math.round(((met - BASELINE_MET) * kg * hours * movingShare(hours)) / 50) * 50;
+  // ~75% of the extra as carbohydrate (what long efforts burn, and the body stores least of), the
+  // rest as fat (nutrition-lab.ts), keeping total carbohydrate under ~12 g/kg on the hardest days.
+  const extraCarbs = Math.round((extraKcal * EFFORT_CARB_SHARE) / 4 / 5) * 5;
 
   const perHour = Math.min(1, (day.intensity === 'hard' ? 0.6 : 0.45) + (day.heat ? 0.25 : 0) + (day.loaded ? 0.05 : 0));
   const fluidPerHour = Math.round(perHour * 20) / 20;

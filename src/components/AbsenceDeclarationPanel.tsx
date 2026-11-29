@@ -6,6 +6,7 @@ import {
   ABSENCES_UPDATED_EVENT,
   ABSENCE_REASON_LABEL,
   MAX_ABSENCE_DAYS,
+  MAX_UNFIT_DAYS,
   UNFIT_DAYS_PER_30,
   declareAbsence,
   declareUnfit,
@@ -14,6 +15,7 @@ import {
   getActiveAbsences,
   getTomorrowKey,
   unfitDaysAvailable,
+  unfitDaysUsed,
   withdrawAbsence,
   type AbsenceReason,
   type DeclaredAbsence,
@@ -183,7 +185,8 @@ export default function AbsenceDeclarationPanel() {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-white/50 flex items-center gap-1">
               <HeartPulse className="w-3 h-3 text-amber-300" />
-              {available} of {UNFIT_DAYS_PER_30} days left in this 30-day window. Still unwell after that? See a doctor.
+              {Math.max(0, UNFIT_DAYS_PER_30 - unfitDaysUsed())} of {UNFIT_DAYS_PER_30} unfit days left in this 30-day window (up to{' '}
+              {MAX_UNFIT_DAYS} at once). Still unwell after that? See a doctor.
             </span>
             <button
               onClick={onDeclareUnfit}

@@ -195,6 +195,9 @@ export interface Gate {
   aar?: GateAAR;
   /** Times a breached Gate was given a new deadline. The breach stays on the record. */
   replans?: number;
+  /** When the last re-plan happened, and how many Waves were done then (phase lines restart). */
+  replannedAt?: string;
+  wavesDoneAtReplan?: number;
   /** One-time EXP for the first mission plan / AAR (edits never re-grant it). */
   planRewarded?: boolean;
   aarRewarded?: boolean;
@@ -928,7 +931,15 @@ export const replanGate = (gateId: string, target: Date): Gate | null =>
   updateGate(gateId, (g) =>
     g.status !== 'breached' || !g.aar
       ? g
-      : { ...g, status: 'active', targetDate: target.toISOString(), replans: (g.replans || 0) + 1 }
+      : {
+          ...g,
+          status: 'active',
+          targetDate: target.toISOString(),
+          replans: (g.replans || 0) + 1,
+          // Phase lines restart from here, over the Waves still open (mission-plan.ts gatePhaseLines).
+          replannedAt: new Date().toISOString(),
+          wavesDoneAtReplan: g.milestones.filter((m) => m.completed).length,
+        }
   );
 
 /**

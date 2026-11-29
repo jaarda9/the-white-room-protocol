@@ -25,7 +25,7 @@ const INJURY_RULES: Array<{ area: string; words: RegExp; exclude: RegExp; allow?
   {
     area: 'knee',
     words: /\bknee|acl|mcl|menisc|patell/i,
-    exclude: /jump|plyo|lunge|pistol|sprint|burpee|bulgarian|split squat|skater|step-?up|sissy|leg extension|pogo|\bhops?\b/i,
+    exclude: /jump|plyo|lunge|pistol|sprint|burpee|bulgarian|split squat|skater|step-?up|sissy|leg extension|pogo|\bhops?\b|shuttle/i,
     allow: /bike/i,
   },
   {

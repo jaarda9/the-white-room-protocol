@@ -9,7 +9,7 @@ import {
   MAX_RISKS,
   PLAN_LIMITS,
   PLAN_XP,
-  scheduleStatus,
+  gateScheduleStatus,
   validateAAR,
   validateMissionPlan,
   validateReplanDate,
@@ -45,7 +45,7 @@ export default function GateMissionPanel({ gate }: { gate: Gate }) {
   const [aarDraft, setAarDraft] = useState({ sustain: '', gapCause: '', improve: '' });
   const [replanDate, setReplanDate] = useState('');
 
-  const status = gate.status === 'active' ? scheduleStatus(gate.createdAt, gate.targetDate, gate.milestones.map((m) => m.completed)) : null;
+  const status = gate.status === 'active' ? gateScheduleStatus(gate) : null;
 
   // An AAR is due once the Gate is cleared, or breached (again) since the last AAR.
   const aarDue =
@@ -97,7 +97,7 @@ export default function GateMissionPanel({ gate }: { gate: Gate }) {
     }
     replanGate(gate.id, res.target);
     systemSound.playClick();
-    toast('[SYSTEM] MISSION RE-PLANNED', { description: `New deadline ${fmt(res.target)}. The breach stays on the record.` });
+    toast('[SYSTEM] MISSION RE-PLANNED', { description: `New deadline: ${fmt(res.target)} · the breach stays on the record.` });
   };
 
   return (

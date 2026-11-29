@@ -120,6 +120,32 @@ export function scheduleStatus(createdAt: string, targetDate: string, wavesDone:
   return { expected, done, delta, state: delta > 0 ? 'ahead' : delta < 0 ? 'behind' : 'on-track', nextLine };
 }
 
+/**
+ * Phase line per Wave index for a Gate (null for Waves before the plan's start). After a re-plan,
+ * the Waves still open at that moment are spread from the re-plan date to the new deadline;
+ * otherwise every Wave is spread from creation.
+ */
+export function gatePhaseLines(gate: {
+  createdAt: string;
+  targetDate: string;
+  milestones: Array<{ completed: boolean }>;
+  replannedAt?: string;
+  wavesDoneAtReplan?: number;
+}): Array<Date | null> {
+  const offset = gate.replannedAt ? Math.min(gate.milestones.length, gate.wavesDoneAtReplan || 0) : 0;
+  const lines = phaseLines(gate.replannedAt || gate.createdAt, gate.targetDate, gate.milestones.length - offset);
+  return gate.milestones.map((_, i) => (i < offset ? null : lines[i - offset] || null));
+}
+
+/** Schedule status for a Gate, re-plan aware (see gatePhaseLines). */
+export function gateScheduleStatus(
+  gate: Parameters<typeof gatePhaseLines>[0],
+  now = Date.now()
+): ScheduleStatus | null {
+  const offset = gate.replannedAt ? Math.min(gate.milestones.length, gate.wavesDoneAtReplan || 0) : 0;
+  return scheduleStatus(gate.replannedAt || gate.createdAt, gate.targetDate, gate.milestones.slice(offset).map((m) => m.completed), now);
+}
+
 /** A new deadline for a breached Gate: after today, at most MAX_REPLAN_DAYS away. */
 export function validateReplanDate(dateKey: string, now = Date.now()): { target: Date } | { error: string } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return { error: 'Pick a new deadline.' };

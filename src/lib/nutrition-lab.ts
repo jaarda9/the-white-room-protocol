@@ -9,7 +9,7 @@ import type { UserProfile, UserBodyMetrics, DietaryGoal } from '@/lib/types';
 import { DEFAULT_BODY_METRICS, getPhysicalDayPlan } from '@/lib/storage';
 import { requestSync } from '@/lib/sync-signal';
 import { deviceTimeZone, regionFromTimeZone } from '@/lib/region-from-timezone';
-import { effortPlan, getEffortDay, type EffortDay, type EffortPlan } from '@/lib/field-fuel';
+import { EFFORT_CARB_SHARE, effortPlan, getEffortDay, type EffortDay, type EffortPlan } from '@/lib/field-fuel';
 
 export const NUTRITION_PLAN_KEY = 'wrp_nutrition_plan';
 export const NUTRITION_LOG_KEY = 'wrp_nutrition_log';
@@ -261,13 +261,16 @@ export const getDayTargets = (rawBase: CalculatedNutritionTargets, date: Date = 
   const day = getEffortDay(getTodayKey(date));
   if (!day) return targets;
   const plan = effortPlan(day, targets.weightKg);
-  const extraFats = Math.round((plan.extraKcal * 0.15) / 9);
+  const extraFats = Math.round((plan.extraKcal * (1 - EFFORT_CARB_SHARE)) / 9);
+  // An effort day on a planned rest day is a training day: the rest-day carb cut is undone.
+  const undoRestCut = targets.carbShift < 0 ? -targets.carbShift : 0;
   return {
     ...targets,
     dayType: 'training',
-    carbs: targets.carbs + plan.extraCarbs,
+    carbShift: Math.max(0, targets.carbShift),
+    carbs: targets.carbs + undoRestCut + plan.extraCarbs,
     fats: targets.fats + extraFats,
-    calories: targets.calories + plan.extraCarbs * 4 + extraFats * 9,
+    calories: targets.calories + (undoRestCut + plan.extraCarbs) * 4 + extraFats * 9,
     waterLiters: Math.max(targets.waterLiters, plan.fluidLitresDay),
     effort: { day, plan },
   };

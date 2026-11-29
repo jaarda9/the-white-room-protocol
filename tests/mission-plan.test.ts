@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phaseLines, scheduleStatus, validateAAR, validateMissionPlan, validateReplanDate } from '../src/lib/mission-plan';
+import { gatePhaseLines, gateScheduleStatus, phaseLines, scheduleStatus, validateAAR, validateMissionPlan, validateReplanDate } from '../src/lib/mission-plan';
 
 const DAY = 86_400_000;
 const start = '2026-01-01T00:00:00.000Z';
@@ -23,6 +23,26 @@ test('schedule status compares waves done with waves due', () => {
   assert.equal(on.state, 'on-track');
   assert.equal(on.nextLine?.toISOString(), '2026-01-21T00:00:00.000Z');
   assert.equal(scheduleStatus(start, end, [true, true, false], t + 5 * DAY)!.state, 'ahead');
+});
+
+test('after a re-plan, the open Waves are spread from the re-plan date', () => {
+  const gate = {
+    createdAt: '2026-01-01T00:00:00.000Z',
+    targetDate: '2026-03-02T00:00:00.000Z',
+    replannedAt: '2026-02-20T00:00:00.000Z', // 10 days before the new deadline
+    wavesDoneAtReplan: 2,
+    milestones: [{ completed: true }, { completed: true }, { completed: false }, { completed: false }],
+  };
+  const lines = gatePhaseLines(gate);
+  assert.equal(lines[0], null);
+  assert.equal(lines[1], null);
+  assert.equal(lines[2]?.toISOString(), '2026-02-25T00:00:00.000Z');
+  assert.equal(lines[3]?.toISOString(), gate.targetDate);
+  // Right after the re-plan it is on schedule, not "behind" against the old creation date.
+  assert.equal(gateScheduleStatus(gate, new Date('2026-02-21T00:00:00.000Z').getTime())?.state, 'on-track');
+  // Without a re-plan, nothing changes.
+  const plain = { ...gate, replannedAt: undefined };
+  assert.equal(gatePhaseLines(plain).filter(Boolean).length, 4);
 });
 
 test('a mission plan needs an intent, a primary and an emergency plan', () => {
