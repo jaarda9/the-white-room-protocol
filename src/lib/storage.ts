@@ -9,6 +9,7 @@ import { getEffectiveSealXpMultiplier } from './seal-xp-modifier';
 import { getDeclaredAbsences, isDeclaredAbsentOn, isUnfitOn } from './absences';
 import { deloadExercises, isDeloadWeek } from './training-safety';
 import { getCheckIn, trainingAdjustment, trimExercises } from './readiness';
+import { recordDayOutcomes, type DayOutcome } from './day-outcomes';
 import { decorateDirectives, getDirectiveKey, getMissedYesterday, recordDirectiveMisses } from './quest-content';
 import { applyRankLoad, DIRECTIVE_NAMES, isDailyClearClaimed, newlyMandatory, resolveDayRank, type HunterRank } from './rank-load';
 import { pushNotification } from './notifications';
@@ -703,10 +704,12 @@ export const applyVitalsRegeneration = (profile: UserProfile): { profile: UserPr
   if (isNewDay) {
     const prevQuestsRaw = localStorage.getItem(STORAGE_KEYS.QUESTS);
     let hadIncompleteMandatory = false;
+    let judged = false; // the last day's quest list was there to judge (Weekly Report outcome)
     if (prevQuestsRaw) {
       try {
         const prevQuests = JSON.parse(prevQuestsRaw);
         if (Array.isArray(prevQuests) && prevQuests.length > 0) {
+          judged = true;
           // A RED recovery day (readiness.ts) made the workout optional, even if the stored quest
           // list was never re-read that day to carry the flag.
           const wasRecoveryDay = trainingAdjustment(getCheckIn(profile.lastRestDate as string)) === 'recovery';
@@ -737,6 +740,16 @@ export const applyVitalsRegeneration = (profile: UserProfile): { profile: UserPr
       if (!isDeclaredAbsentOn(getTodayKeyLocal(d), absences)) undeclaredGap++;
     }
     const absentDays = Math.min(MAX_ABSENT_DAYS_COUNTED, undeclaredGap);
+
+    // Weekly Report (day-outcomes.ts): the last day opened, then each day in the gap.
+    const outcomes: DayOutcome[] = [];
+    if (isDeclaredAbsentOn(lastOpened, absences)) outcomes.push({ date: lastOpened, outcome: 'excused' });
+    else if (judged) outcomes.push({ date: lastOpened, outcome: hadIncompleteMandatory ? 'missed' : 'cleared' });
+    for (let i = 1; i <= gap; i++) {
+      const key = getTodayKeyLocal(new Date(+lastOpened.slice(0, 4), +lastOpened.slice(5, 7) - 1, +lastOpened.slice(8, 10) + i));
+      outcomes.push({ date: key, outcome: isDeclaredAbsentOn(key, absences) ? 'excused' : 'missed' });
+    }
+    recordDayOutcomes(outcomes);
 
     if (hadIncompleteMandatory || absentDays > 0) {
       missedQuestStreak += (hadIncompleteMandatory ? 1 : 0) + absentDays;

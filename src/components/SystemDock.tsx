@@ -14,6 +14,7 @@ import {
   Trophy,
   Play,
   X,
+  ClipboardCheck,
 } from 'lucide-react';
 import { systemSound } from '@/lib/system-sound';
 import { getUnreadNotificationCount, NOTIFICATIONS_UPDATED_EVENT } from '@/lib/notifications';
@@ -29,6 +30,7 @@ type Slot = 'status' | 'quests' | 'gates' | 'comms' | 'system';
 
 const SYSTEM_ITEMS: Array<{ id: string; label: string; to: string; icon: typeof Bell }> = [
   { id: 'notifications', label: 'NOTICES', to: '/?view=notifications', icon: Bell },
+  { id: 'weekly-report', label: 'WEEKLY REPORT', to: '/weekly-report', icon: ClipboardCheck },
   { id: 'seals', label: 'SEALS', to: '/?view=seals', icon: Stamp },
   { id: 'skilltree', label: 'SKILL TREE', to: '/?view=skilltree', icon: GitBranch },
   { id: 'records', label: 'RECORDS', to: '/?view=records', icon: Archive },
