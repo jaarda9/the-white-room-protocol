@@ -13,6 +13,14 @@ import {
   type TrainingLevel,
   type TrainingProgram,
 } from '@/lib/training-architect';
+import { FITNESS_TESTS, getFitnessTest } from '@/lib/fitness-tests';
+
+/** Ten weeks out: a sensible default test date. */
+const defaultTestDate = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 70);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 interface Props {
   isOpen: boolean;
@@ -138,6 +146,51 @@ export default function TrainingArchitectModal({ isOpen, onClose, onAccepted, pr
                         {g}
                       </button>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Fitness test preparation (fitness-tests.ts): its events become the benchmarks and
+                  the phases are planned back from the test date. */}
+              <div>
+                <div className={label}>PREPARING FOR A FITNESS TEST? (OPTIONAL)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" className={chip(!brief.testId)} onClick={() => setBrief((b) => ({ ...b, testId: undefined, testDate: undefined }))}>
+                    NO TEST
+                  </button>
+                  {FITNESS_TESTS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={chip(brief.testId === t.id)}
+                      onClick={() =>
+                        setBrief((b) => ({
+                          ...b,
+                          testId: t.id,
+                          testDate: b.testDate || defaultTestDate(),
+                          goal: b.goal.trim() ? b.goal : `Pass the ${t.name}`.slice(0, 200),
+                        }))
+                      }
+                    >
+                      {t.name.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                {getFitnessTest(brief.testId) && (
+                  <div className="mt-1.5 space-y-1.5">
+                    <p className="text-[10px] text-white/55">{getFitnessTest(brief.testId)!.summary}</p>
+                    <label className="flex items-center gap-2 text-[10px] text-white/60 uppercase">
+                      Test date
+                      <input
+                        type="date"
+                        value={brief.testDate || ''}
+                        onChange={(e) => set('testDate', e.target.value)}
+                        className="px-1.5 py-1 bg-black/60 border border-white/30 rounded-[2px] text-white text-xs"
+                      />
+                    </label>
+                    <p className="text-[10px] text-amber-200/80">
+                      Scoring standards differ by country, age and sex: after you accept the plan, enter your own official target for each event.
+                    </p>
                   </div>
                 )}
               </div>

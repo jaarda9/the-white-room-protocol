@@ -11,8 +11,18 @@ import {
   programWeek,
   TRAINING_PROGRAM_EVENT,
   recordBenchmark,
+  setBenchmarkTarget,
   type TrainingProgram,
 } from '@/lib/training-architect';
+import { gapToTarget, getFitnessTest, ruckForWeek, runPaces } from '@/lib/fitness-tests';
+import { getTodayKeyLocal, getUserProfile } from '@/lib/storage';
+
+const daysUntil = (dateKey: string) => {
+  const t = new Date(+dateKey.slice(0, 4), +dateKey.slice(5, 7) - 1, +dateKey.slice(8, 10)).getTime();
+  const today = getTodayKeyLocal();
+  const n = new Date(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10)).getTime();
+  return Math.round((t - n) / 86_400_000);
+};
 
 /**
  * Physical Lab: the Hunter's THEIA program (week, phase, benchmark tests, adjust) — or, with no
@@ -23,6 +33,8 @@ export default function TrainingProgramCard({ onPlanChanged }: { onPlanChanged: 
   const [architect, setArchitect] = useState<'new' | 'adjust' | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [editingTargets, setEditingTargets] = useState(false);
+  const [targetDrafts, setTargetDrafts] = useState<Record<string, string>>({});
 
   // Created from the Training Plan builder, or arrived from another device.
   useEffect(() => {
@@ -91,6 +103,30 @@ export default function TrainingProgramCard({ onPlanChanged }: { onPlanChanged: 
     });
   };
 
+  const test = getFitnessTest(program.brief.testId);
+  const testIn = test && program.brief.testDate ? daysUntil(program.brief.testDate) : null;
+  const runEvent = test?.runEventId ? program.benchmarks.find((b) => b.id === test.runEventId) : undefined;
+  const paces = runEvent && test?.runKm && last?.values[runEvent.id] !== undefined ? runPaces(last.values[runEvent.id], test.runKm, runEvent.target) : null;
+  const ruck = test?.ruckEventId ? ruckForWeek(Number(getUserProfile().bodyMetrics?.weightKg) || 0, week) : null;
+
+  const startTargets = () => {
+    systemSound.playClick();
+    setTargetDrafts(Object.fromEntries(program.benchmarks.map((b) => [b.id, b.target !== undefined ? String(b.target) : ''])));
+    setEditingTargets(true);
+  };
+
+  const saveTargets = () => {
+    let next: TrainingProgram | null = program;
+    for (const b of program.benchmarks) {
+      const raw = (targetDrafts[b.id] || '').replace(',', '.').trim();
+      next = setBenchmarkTarget(b.id, raw === '' ? NaN : parseFloat(raw)) || next;
+    }
+    if (next) setProgram(next);
+    setEditingTargets(false);
+    systemSound.playClick();
+    toast.success('TARGETS SET', { description: 'Every benchmark now shows how far you are from your standard.' });
+  };
+
   const delta = (id: string, better: 'higher' | 'lower') => {
     if (!first || !last || first === last) return null;
     const a = first.values[id];
@@ -117,6 +153,11 @@ export default function TrainingProgramCard({ onPlanChanged }: { onPlanChanged: 
             {finished ? 'Program complete: take the final test' : `Week ${week} of ${program.totalWeeks} · ${phase!.name}`}
             {due && <span className="text-amber-300"> · Benchmark due</span>}
           </span>
+          {test && testIn !== null && (
+            <span className="block text-[10px] text-white/50 mt-0.5">
+              {test.name} · {testIn > 0 ? `test in ${testIn} day${testIn === 1 ? '' : 's'}` : testIn === 0 ? 'test today' : 'test date passed'}
+            </span>
+          )}
         </span>
         {expanded ? <ChevronUp className="w-3.5 h-3.5 text-cyan-300/60 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-cyan-300/60 shrink-0" />}
       </button>
@@ -135,8 +176,27 @@ export default function TrainingProgramCard({ onPlanChanged }: { onPlanChanged: 
                   <span className="min-w-0">
                     <span className="block text-[11px] text-white truncate">{b.name}</span>
                     {due && b.how && <span className="block text-[10px] text-white/40">{b.how}</span>}
+                    {b.target !== undefined && !editingTargets && (() => {
+                      const g = gapToTarget(last?.values[b.id], b.target, b.better);
+                      return (
+                        <span className="block text-[10px] text-white/45">
+                          TARGET {b.target} {b.unit}
+                          {g && (g.met ? <span className="text-emerald-300"> · MET</span> : <span className="text-amber-200"> · {g.gap} {b.unit} to go</span>)}
+                        </span>
+                      );
+                    })()}
                   </span>
                   <span className="flex items-center gap-2 shrink-0 text-[11px]">
+                    {editingTargets && (
+                      <input
+                        inputMode="decimal"
+                        aria-label={`${b.name} target`}
+                        value={targetDrafts[b.id] || ''}
+                        onChange={(e) => setTargetDrafts((v) => ({ ...v, [b.id]: e.target.value.slice(0, 8) }))}
+                        placeholder={`target ${b.unit}`}
+                        className="w-24 px-2 py-1 bg-black/60 border border-amber-400/40 rounded-[2px] text-white text-xs placeholder:text-white/30 focus:border-amber-300 focus:outline-none"
+                      />
+                    )}
                     {last?.values[b.id] !== undefined && (
                       <span className="text-white/55">
                         {last.values[b.id]} {b.unit} {delta(b.id, b.better)}
@@ -156,12 +216,44 @@ export default function TrainingProgramCard({ onPlanChanged }: { onPlanChanged: 
                 </div>
               ))}
             </div>
-            {due && (
-              <button type="button" onClick={saveResults} className="mt-2 px-3 py-1.5 border border-cyan-400/60 bg-cyan-950/50 text-white text-[11px] font-bold rounded-[2px] hover:bg-cyan-900/60">
-                SAVE RESULTS
-              </button>
-            )}
+            <div className="flex flex-wrap gap-2 mt-2">
+              {due && !editingTargets && (
+                <button type="button" onClick={saveResults} className="px-3 py-1.5 border border-cyan-400/60 bg-cyan-950/50 text-white text-[11px] font-bold rounded-[2px] hover:bg-cyan-900/60">
+                  SAVE RESULTS
+                </button>
+              )}
+              {editingTargets ? (
+                <>
+                  <button type="button" onClick={saveTargets} className="px-3 py-1.5 border border-amber-400/60 bg-amber-950/40 text-white text-[11px] font-bold rounded-[2px]">
+                    SAVE TARGETS
+                  </button>
+                  <button type="button" onClick={() => setEditingTargets(false)} className="px-3 py-1.5 text-white/50 hover:text-white text-[11px]">
+                    CANCEL
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={startTargets} className="px-3 py-1.5 border border-white/20 text-white/60 hover:text-white text-[11px] rounded-[2px]">
+                  {program.benchmarks.some((b) => b.target !== undefined) ? 'EDIT TARGETS' : 'SET YOUR TARGETS'}
+                </button>
+              )}
+            </div>
           </div>
+
+          {(paces || ruck) && (
+            <div className="text-[10px] text-white/65 space-y-1 border-t border-white/10 pt-2">
+              {paces && (
+                <div>
+                  <span className="text-[#9fd3ff] font-bold">RUN PACES</span> (from your last {runEvent!.name}: {paces.testPace}) · easy {paces.easy} · tempo {paces.tempo} · intervals{' '}
+                  {paces.interval}
+                </div>
+              )}
+              {ruck && (
+                <div>
+                  <span className="text-[#9fd3ff] font-bold">THIS WEEK&apos;S RUCK</span> · {ruck.loadKg} kg for {ruck.km} km, fast walk, no running. Hot spots on the feet: stop and fix them.
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-1 border-t border-white/10">
             {program.results.length >= 2 && (

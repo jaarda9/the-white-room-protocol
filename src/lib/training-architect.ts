@@ -24,6 +24,7 @@ import { createGate, guessAttributeFromText, type GateDuration } from '@/lib/gat
 import { requestSync } from '@/lib/sync-signal';
 import { removeSyncedKey } from '@/lib/synced-deletions';
 import { conflictsWithLimits, enforceTrainingSafety, HARD_PATTERN_SETS, MAX_SETS_PER_SESSION } from '@/lib/training-safety';
+import { getFitnessTest, retestWeeks, testPhases, weeksToTest, type FitnessTestTemplate } from '@/lib/fitness-tests';
 
 export const TRAINING_PROGRAM_KEY = 'wrp_training_program';
 /** Fired on this device whenever the program changes (synced restores fire wrp:quests-updated). */
@@ -41,6 +42,9 @@ export interface TrainingBrief {
   gear: TrainingGear[];
   level: TrainingLevel;
   limits: string;
+  /** Preparing for a fitness test (fitness-tests.ts): its id and date (YYYY-MM-DD). */
+  testId?: string;
+  testDate?: string;
 }
 
 export interface Benchmark {
@@ -49,6 +53,8 @@ export interface Benchmark {
   unit: string;
   how: string;
   better: 'higher' | 'lower';
+  /** The Hunter's own target for this event (e.g. from their official test standard). */
+  target?: number;
 }
 
 export interface ProgramPhase {
@@ -275,6 +281,19 @@ function baselineProgram(brief: TrainingBrief): Omit<TrainingProgram, 'id' | 'st
   };
 }
 
+/** The test the Hunter prepares for, for THEIA's prompt (empty without one). */
+function testBlock(brief: TrainingBrief): string {
+  const test = getFitnessTest(brief.testId);
+  if (!test || !brief.testDate) return '';
+  const weeks = weeksToTest(getTodayKeyLocal(), brief.testDate);
+  return `The Hunter is preparing for a fitness test: ${test.name}, on ${brief.testDate} (${weeks} weeks away).
+Its events: ${test.events.map((e) => e.name).join('; ')}.
+Build the week around them: run at least twice a week (one easy run, one interval or tempo session), and
+practise every event at least once a week. Prefer these catalog ids where they fit: ${test.keyExercises.join(', ')}.
+The phases and benchmarks are set by the System from the test date; still return them, they will be replaced.
+`;
+}
+
 function buildPrompt(brief: TrainingBrief, allowed: ExerciseDefinition[], previous?: TrainingProgram): string {
   const catalog = allowed.map((e) => `${e.id}|${e.name}|${e.category}|${e.kind}`).join('\n');
   const prev = previous
@@ -291,7 +310,7 @@ The Hunter's goal, in their own words: "${brief.goal}"
 Training days per week: ${brief.daysPerWeek}. Minutes per session: ${brief.minutesPerSession}. Level: ${brief.level}.
 Where: ${brief.place === 'gym' ? 'a gym' : `home (equipment: ${brief.gear.length ? brief.gear.join(', ') : 'none'})`}.
 Injuries / limits to respect: ${brief.limits || 'none stated'}.
-${prev}
+${testBlock(brief)}${prev}
 1. TRANSLATE the goal into the real physical capacities it needs. A real test (e.g. a military fitness test) means
    its actual components; a fictional character means the real-world abilities they show (e.g. an archer hero:
    pulling strength, grip, shoulder endurance, agility, sprinting, rotational core). One short sentence.
@@ -401,7 +420,67 @@ export function normalizeBrief(b: Partial<TrainingBrief>): TrainingBrief {
     gear: (Array.isArray(b.gear) ? b.gear : []).filter((g): g is TrainingGear => ['bands', 'dumbbells', 'kettlebell', 'pullup-bar', 'pool'].includes(g)),
     level: b.level === 'intermediate' || b.level === 'advanced' ? b.level : 'beginner',
     limits: cleanText(b.limits, 160),
+    ...(getFitnessTest(b.testId) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.testDate || '')) ? { testId: b.testId, testDate: b.testDate } : {}),
   };
+}
+
+/**
+ * Makes sure a test's key exercises are in the week: each one missing (and doable with the
+ * Hunter's equipment and limits) goes to the training day with the fewest exercises. The safety
+ * rules run afterwards, so this can never push a session past its caps.
+ */
+function ensureTestExercises(split: Record<number, CustomDayPlan>, test: FitnessTestTemplate, allowedIds: Set<string>): Record<number, CustomDayPlan> {
+  const out: Record<number, CustomDayPlan> = {};
+  for (const [k, d] of Object.entries(split)) out[Number(k)] = { ...d, exercises: [...d.exercises] };
+  const present = new Set(Object.values(out).flatMap((d) => d.exercises.map((e) => e.id)));
+  for (const id of test.keyExercises) {
+    if (present.has(id) || !allowedIds.has(id)) continue;
+    const def = getExerciseById(id);
+    const days = Object.values(out).filter((d) => !d.isRestDay && d.exercises.length < 8);
+    if (!def || days.length === 0) continue;
+    const target = days.reduce((a, b) => (b.exercises.length < a.exercises.length ? b : a));
+    target.exercises.push(toDayExercise(def));
+    present.add(id);
+  }
+  return out;
+}
+
+/** Applies a fitness test to a designed program: its events, phases to the test date, its exercises. */
+function applyTest<P extends { split: Record<number, CustomDayPlan>; phases: ProgramPhase[]; benchmarks: Benchmark[]; totalWeeks: number; retestEveryWeeks: number }>(
+  program: P,
+  brief: TrainingBrief,
+  previous?: TrainingProgram
+): P {
+  const test = getFitnessTest(brief.testId);
+  if (!test || !brief.testDate) return program;
+  const weeks = weeksToTest(getTodayKeyLocal(), brief.testDate);
+  const phases = testPhases(weeks);
+  // An adjustment keeps the same events (and the targets the Hunter set on them).
+  const sameTest = previous?.brief.testId === test.id;
+  return {
+    ...program,
+    split: ensureTestExercises(program.split, test, new Set(allowedExercises(brief).map((e) => e.id))),
+    phases,
+    totalWeeks: phases.reduce((s, p) => s + p.weeks, 0),
+    retestEveryWeeks: retestWeeks(weeks),
+    benchmarks: sameTest && previous ? previous.benchmarks : test.events.map((e) => ({ ...e })),
+  };
+}
+
+/** Sets (or clears, with NaN) the Hunter's target for one benchmark of the active program. */
+export function setBenchmarkTarget(benchmarkId: string, target: number): TrainingProgram | null {
+  const program = getTrainingProgram();
+  if (!program) return null;
+  const next: TrainingProgram = {
+    ...program,
+    benchmarks: program.benchmarks.map((b) => {
+      if (b.id !== benchmarkId) return b;
+      const { target: _old, ...rest } = b;
+      return Number.isFinite(target) && target >= 0 ? { ...rest, target: Math.round(target * 100) / 100 } : rest;
+    }),
+  };
+  saveTrainingProgram(next);
+  return next;
 }
 
 /** Asks THEIA for a program (or an adjustment of `previous`). Never throws: falls back locally. */
@@ -422,17 +501,19 @@ export async function designProgram(briefIn: Partial<TrainingBrief>, previous?: 
       providerOverride: 'lab',
       maxRetries: 1,
     });
-    const program = normalizeProgram(raw, brief, previous);
-    if (program) return { ...base, ...program, split: enforceTrainingSafety(program.split, brief.level, previous?.split) };
+    const designed = normalizeProgram(raw, brief, previous);
+    if (designed) {
+      const program = applyTest(designed, brief, previous);
+      return { ...base, ...program, split: enforceTrainingSafety(program.split, brief.level, previous?.split) };
+    }
   } catch (e) {
     console.warn('[Training Architect] THEIA unreachable, building a System baseline plan:', e);
   }
-  const fallback = baselineProgram(brief);
+  const fallback = applyTest({ ...baselineProgram(brief), benchmarks: previous ? previous.benchmarks : baselineProgram(brief).benchmarks }, brief, previous);
   return {
     ...base,
     ...fallback,
     split: enforceTrainingSafety(fallback.split, brief.level, previous?.split),
-    benchmarks: previous ? previous.benchmarks : fallback.benchmarks,
   };
 }
 
