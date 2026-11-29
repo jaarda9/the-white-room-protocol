@@ -6,7 +6,7 @@ import { PRESET_SPLIT_TEMPLATES, getExerciseById, ExerciseDefinition } from './e
 import { recordOverdriveSession, getUnlockedAchievements } from './achievements';
 import { getEquippedTitleEffect } from './titles';
 import { getEffectiveSealXpMultiplier } from './seal-xp-modifier';
-import { getDeclaredAbsences, isDeclaredAbsentOn } from './absences';
+import { getDeclaredAbsences, isDeclaredAbsentOn, isUnfitOn } from './absences';
 import { decorateDirectives, getDirectiveKey, getMissedYesterday, recordDirectiveMisses } from './quest-content';
 import { applyRankLoad, DIRECTIVE_NAMES, isDailyClearClaimed, newlyMandatory, resolveDayRank, type HunterRank } from './rank-load';
 import { pushNotification } from './notifications';
@@ -2427,7 +2427,8 @@ const decorateWithSystemContent = (quests: Quest[]): Quest[] => {
   const readingMins = effectiveMinutes('reading', config.mentalPreferences?.dailyReadingMinutes || 20, adaptive);
   const studyMins = effectiveMinutes('study', config.mentalPreferences?.dailyStudyMinutes || 30, adaptive);
   const meditationMins = effectiveMinutes('meditation', 10, adaptive);
-  const decorated = decorateDirectives(applyRankLoad(quests, rank, todayKey), {
+  const unfit = isUnfitOn(todayKey);
+  const decorated = decorateDirectives(applyRankLoad(quests, rank, todayKey, { unfit }), {
     dateKey: todayKey,
     level,
     missedYesterday: getMissedYesterday(todayKey),
@@ -2436,7 +2437,12 @@ const decorateWithSystemContent = (quests: Quest[]): Quest[] => {
     studyTopic: chosenStudy(config),
     studyMins,
     meditationMins,
-  });
+  }).map((q) =>
+    // Declared unfit for training (absences.ts): the physical directive stays visible as optional.
+    unfit && q.origin === 'system' && getDirectiveKey(q) === 'physical'
+      ? { ...q, systemLine: '[OPTIONAL — DECLARED UNFIT] Recovery is the mission today. Light mobility only, if you feel up to it.' }
+      : q
+  );
   const minutesFor: Record<string, number> = { reading: readingMins, study: studyMins, meditation: meditationMins };
   const withDurations = decorated.map((q) => {
     // Levels only change at the reset, so this is the length the session had all day.

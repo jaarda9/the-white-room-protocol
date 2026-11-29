@@ -1,7 +1,7 @@
 /**
  * Penalty Quests — replaces the old flat -25 HP hit for a missed mandatory day with an
- * actual System-assigned consequence, matching how the anime's System punishes Sung Jinwoo
- * (a real, timed ordeal, not a stat tax). A single miss assigns one Penalty Quest; a streak
+ * actual System-assigned consequence: remedial work for what was missed plus an After-Action
+ * Review (the tasks are built in penalty-rules.ts, never by the AI). A single miss assigns one Penalty Quest; a streak
  * of PENALTY_DETOX_STREAK_THRESHOLD or more consecutive misses escalates it into a bigger,
  * multi-task Detox Protocol. Both block the Daily Quest HUD until cleared (see
  * SoloDailyQuestWindow.tsx) and apply a debuff (reduced XP, capped rest recovery) in the
@@ -13,7 +13,19 @@
 import { aiGatewayClient } from '@/lib/ai-gateway-client';
 import { requestSync } from '@/lib/sync-signal';
 import { removeSyncedKey } from '@/lib/synced-deletions';
-import { getUserProfile, saveUserProfile, getHunterRank, PENDING_PENALTY_ASSIGNMENT_KEY } from '@/lib/storage';
+import { getUserProfile, saveUserProfile, getHunterRank, getTodayKeyLocal, PENDING_PENALTY_ASSIGNMENT_KEY } from '@/lib/storage';
+import { getMissedYesterday } from '@/lib/quest-content';
+import {
+  buildDetoxTasks,
+  buildPenaltyTasks,
+  buildSealSlipTasks,
+  DEFAULT_SESSION_MINUTES,
+  DETOX_BY_TIER,
+  DETOX_TIER_BY_RANK,
+  penaltyDeadlineMinutes,
+  UNFIT_RELIEF_LABEL,
+  type PenaltyTaskSpec,
+} from '@/lib/penalty-rules';
 import { truncateCleanly } from '@/lib/text-utils';
 import type { HunterRank, PenaltyQuest, PenaltyQuestSource, PenaltyTask, UserProfile } from '@/lib/types';
 
@@ -187,279 +199,147 @@ const DEBUFF_BY_RANK: Record<HunterRank, { xpMultiplier: number; recoveryCapMult
   S: { xpMultiplier: 0.45, recoveryCapMultiplier: 0.65 },
 };
 
-/** Real-world minutes the assigned task/protocol should take — scaled by Rank so a higher-
- * level Hunter faces a genuinely harder ordeal, same spirit as Jinwoo's desert survival trial
- * being brutal specifically because of how far he'd come. */
-const DURATION_MINUTES_BY_RANK: Record<HunterRank, number> = { E: 25, D: 40, C: 55, B: 80, A: 120, S: 210 };
-
-// Multiple task/flavorText variants per rank, picked at random — a single fixed template here
-// meant every fallback (which is common: this call shares the same tight free-tier daily AI
-// quota as every other THEIA feature, and a penalty tends to get assigned late in the day after
-// that budget is already spent elsewhere) showed the exact same quest, every time, indefinitely.
-const FALLBACK_PENALTY_BY_RANK: Record<HunterRank, { title: string; flavorTexts: string[]; tasks: string[] }> = {
-  E: {
-    title: '[PENALTY QUEST: DISCIPLINE PROTOCOL]',
-    flavorTexts: [
-      'The System does not forgive negligence, Hunter. A directive was ignored — a small toll is now owed before the next may begin.',
-      'A directive lapsed unanswered. The System logs it, and issues the first toll — small, but not optional.',
-    ],
-    tasks: [
-      '50 continuous bodyweight squats, no single rest longer than 10 seconds between sets. Time it.',
-      '3 minutes of wall-sit, broken into as few sets as possible. Log your longest single hold.',
-      '100 jumping jacks without stopping, then hold a plank for as long as you can immediately after.',
-    ],
-  },
-  D: {
-    title: '[PENALTY QUEST: DISCIPLINE PROTOCOL]',
-    flavorTexts: [
-      'The System does not forgive negligence, Hunter. A directive was ignored — the debt grows heavier with rank.',
-      'Negligence compounds with rank, Hunter. What was excusable at E-Rank is now a debt owed.',
-    ],
-    tasks: [
-      'A 30-minute uninterrupted walk or run outdoors. No phone in hand for the duration.',
-      '75 push-ups and 75 bodyweight squats, split however you like, completed within 20 minutes.',
-      'A 25-minute unbroken skipping-rope or shadow-boxing session — keep moving the whole time.',
-    ],
-  },
-  C: {
-    title: '[PENALTY QUEST: ENDURANCE TRIAL]',
-    flavorTexts: [
-      'Negligence at this Rank is not an accident, it is a choice. The System now demands proof of will.',
-      'A Hunter at this Rank knows better. The System does not accept excuses — only proof of will.',
-    ],
-    tasks: [
-      'A 45-minute unbroken physical circuit (push-ups, squats, planks, rotating). Log total reps.',
-      'A 40-minute deep-work block on the task you have been avoiding most — phone off, one tab open.',
-      'A 5km walk, run, or cycle, completed without stopping for longer than 60 seconds at a time.',
-    ],
-  },
-  B: {
-    title: '[PENALTY QUEST: ENDURANCE TRIAL]',
-    flavorTexts: [
-      'You were trusted with more, and gave less. The System is watching more closely now.',
-      'More was expected of a Hunter at this Rank. The System recalibrates its trust downward — earn it back.',
-    ],
-    tasks: [
-      'A 60-minute deep-work block on one meaningful task — zero distractions, phone in another room.',
-      'A 60-minute physical endurance circuit, unbroken, mixing cardio and strength work.',
-      'A cold shower held for the full duration, immediately followed by 15 minutes of stillness/breathwork.',
-    ],
-  },
-  A: {
-    title: '[PENALTY QUEST: SURVIVAL PROTOCOL]',
-    flavorTexts: [
-      'At your Rank, a missed directive is not fatigue — it is surrender. The System rejects it.',
-      'A lapse at this Rank is not weariness — it is surrender, and the System does not accept surrender.',
-    ],
-    tasks: [
-      'A 90-minute sustained physical endurance session (cardio or strength circuit), no stop longer than 30 seconds.',
-      'A 90-minute uninterrupted deep-work session on your single hardest pending task, phone powered off.',
-      'A 10km walk, run, or cycle, completed start to finish without stopping.',
-    ],
-  },
-  S: {
-    title: '[PENALTY QUEST: SURVIVAL PROTOCOL]',
-    flavorTexts: [
-      'A Hunter of your standing does not fall to negligence. The System imposes a true trial — endure it, unbroken, to the end.',
-      'Your standing was earned, Hunter — do not let it erode from here. The System imposes a true trial: endure it to the end.',
-    ],
-    tasks: [
-      'A 3.5-hour unbroken endurance trial, physical or mental — logged start to finish, no exit before the clock runs out.',
-      'A half-marathon-distance walk, run, or cycle, completed in one continuous session.',
-      'A 3-hour deep-work marathon on your single most important pending goal, phone off, no breaks longer than 5 minutes.',
-    ],
-  },
+// What a Penalty Quest asks is built in code (penalty-rules.ts): remedial work for what was missed,
+// an After-Action Review, and Rank-scaled discipline. The AI only writes the title and narration,
+// so it can never assign anything unsafe. Several narration variants per tier, picked at random,
+// for when the AI is unreachable (common: the free-tier quota is often spent by late evening).
+const PENALTY_TITLE_BY_RANK: Record<HunterRank, string> = {
+  E: '[PENALTY QUEST: DISCIPLINE PROTOCOL]',
+  D: '[PENALTY QUEST: DISCIPLINE PROTOCOL]',
+  C: '[PENALTY QUEST: REMEDIAL PROTOCOL]',
+  B: '[PENALTY QUEST: REMEDIAL PROTOCOL]',
+  A: '[PENALTY QUEST: STANDARDS RESTORATION]',
+  S: '[PENALTY QUEST: STANDARDS RESTORATION]',
 };
 
-/** Detox is the harshest tier and now scales with Rank like the plain Penalty Quest does — it
- * used to be one universal set of 4 tasks regardless of Rank, which read as flat/repetitive at
- * every level. Each category still has multiple variants, randomly picked, for the same reason
- * the plain Penalty Quest above does. */
-const FALLBACK_DETOX_BY_TIER: Record<
-  'low' | 'mid' | 'high',
-  { curfewHours: number; focusMinutes: number; physicalMinutes: number; deadlineMinutes: number }
-> = {
-  // deadlineMinutes gives real headroom beyond the curfew alone (which can run concurrently
-  // with the reflection/planning around it) for the focus + physical tasks to actually fit —
-  // the old flat 240 for every tier left zero buffer once the high tier's curfew hit 4 hours.
-  low: { curfewHours: 2, focusMinutes: 30, physicalMinutes: 20, deadlineMinutes: 180 },
-  mid: { curfewHours: 3, focusMinutes: 45, physicalMinutes: 30, deadlineMinutes: 270 },
-  high: { curfewHours: 4, focusMinutes: 60, physicalMinutes: 45, deadlineMinutes: 360 },
-};
-const DETOX_TIER_BY_RANK: Record<HunterRank, 'low' | 'mid' | 'high'> = {
-  E: 'low',
-  D: 'low',
-  C: 'mid',
-  B: 'mid',
-  A: 'high',
-  S: 'high',
-};
-const FALLBACK_DETOX_FLAVOR_TEXTS = [
-  'A pattern has formed, Hunter — not a single lapse, but a slide. The System will not issue another small penalty. It is resetting you.',
-  'This is no longer an isolated lapse, Hunter — it is a pattern. The System intervenes directly, in full.',
+const FALLBACK_PENALTY_FLAVOR_TEXTS: string[] = [
+  'A directive went unanswered, Hunter. The System does not judge you for it. It requires you to close the gap before today begins.',
+  'The standard was missed, not lowered. Repair what was left undone, review why, then return to the line.',
+  'Every Hunter misses a day. What separates them is what happens next. The System has written your next steps.',
+  'A lapse is information, not a verdict. Recover the lost ground, learn from it, and move on.',
 ];
 
-interface RawPenaltyQuest {
-  title?: string;
-  flavorText?: string;
-  task?: string;
-}
+const FALLBACK_DETOX_FLAVOR_TEXTS = [
+  'Three days have slipped, Hunter. This is a pattern, not a lapse. The System is resetting your routine, not punishing you.',
+  'The routine has broken down. The System intervenes to rebuild it: disconnect, focus, move, and plan the way back.',
+];
 
-interface RawDetoxProtocol {
-  title?: string;
-  flavorText?: string;
-  tasks?: string[];
-}
+const buildFallbackSealSlipFlavorTexts = (sealName: string): string[] => [
+  `The Seal against "${sealName}" cracked, Hunter. A slip is data: find the cue, re-arm the plan, and hold the line.`,
+  `"${sealName}" got through. The System does not ask for shame. It asks you to understand why, and to be ready next time.`,
+];
 
-const makeTasks = (labels: string[]): PenaltyTask[] =>
-  labels.map((label) => ({ id: crypto.randomUUID(), label, completed: false }));
+const NARRATION_RULES = `Tone: demanding but never contemptuous, like a good drill instructor. Treat the miss as a standard
+to restore, never as a verdict on the person. No insults, no words like "weak", "pathetic" or "surrender". Do not
+describe danger. Do NOT add, change or invent tasks: the tasks are fixed and listed below.`;
 
-const buildPenaltyPrompt = (rank: HunterRank, level: number, streak: number, durationMinutes: number): string => `
-Role: The System, from Solo Leveling, assigning a Penalty Quest to a Hunter who ignored a mandatory daily directive (this is consecutive miss #${streak}).
+const buildNarrationPrompt = (situation: string, rank: HunterRank, level: number, tasks: PenaltyTaskSpec[]): string => `
+Role: The System, from Solo Leveling, narrating a Penalty Quest. ${situation}
 Hunter: Rank ${rank}, Level ${level}.
+${NARRATION_RULES}
 
-Design ONE real-world Penalty Quest:
-1. title: a short System-style quest name in brackets, e.g. "[PENALTY QUEST: ENDURANCE PROTOCOL]".
-2. flavorText: 2-3 ominous, dramatic sentences in the System's clinical-but-epic voice, framing this
-   as a real consequence for negligence (Sung Jinwoo's desert survival trial is the tone to match) —
-   metaphorically harsh is fine, but do not describe actual danger.
-3. task: ONE concrete, safe, real-world task a real person can actually do, harder and longer than a
-   normal daily quest, completable in roughly ${durationMinutes} minutes, demanding genuine discipline
-   (physical endurance, or an unbroken focus/deep-work block) appropriate for Rank ${rank}. Never
-   suggest anything dangerous, harmful, or medically risky.
+The fixed tasks:
+${tasks.map((t, i) => `${i + 1}. ${t.label}`).join('\n')}
 
-Return ONLY valid JSON (no markdown): {"title":"...","flavorText":"...","task":"..."}
+Write:
+1. title: a short System-style name in brackets, e.g. "[PENALTY QUEST: REMEDIAL PROTOCOL]".
+2. flavorText: 2-3 sentences in the System's clinical-but-epic voice framing why these tasks matter.
+
+Return ONLY valid JSON (no markdown): {"title":"...","flavorText":"..."}
 `.trim();
 
-const buildDetoxPrompt = (rank: HunterRank, level: number, streak: number): string => {
-  const tier = FALLBACK_DETOX_BY_TIER[DETOX_TIER_BY_RANK[rank]];
-  return `
-Role: The System, from Solo Leveling, intervening after a Hunter has missed ${streak} consecutive
-mandatory daily directives — a genuine slide into procrastination, not a single lapse.
-Hunter: Rank ${rank}, Level ${level}.
-
-Design a Detox Protocol: a short System-style title, 2-3 sentence flavorText in the System's voice
-framing this as a full reset of the Hunter's discipline (not a small punishment — an intervention),
-and exactly 4 concrete, safe, real-world tasks covering: (1) a digital curfew / disconnection of
-roughly ${tier.curfewHours} hours, (2) an unbroken single-focus deep-work block of roughly
-${tier.focusMinutes} minutes, (3) a physical reset activity of roughly ${tier.physicalMinutes}
-minutes, and (4) a short written reflection on the cause of the slide and one concrete change.
-Scale intensity/duration up with Rank — this Hunter's Rank puts them in the ${DETOX_TIER_BY_RANK[rank]}
-tier of severity. Never suggest anything dangerous.
-
-Return ONLY valid JSON (no markdown): {"title":"...","flavorText":"...","tasks":["...","...","...","..."]}
-`.trim();
-};
+interface RawNarration {
+  title?: string;
+  flavorText?: string;
+}
 
 const pickRandom = <T>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
 
-const generatePenaltyQuest = async (profile: UserProfile, streak: number): Promise<PenaltyQuest> => {
-  const rank = getHunterRank(profile.level);
-  const durationMinutes = DURATION_MINUTES_BY_RANK[rank];
-
-  let title = FALLBACK_PENALTY_BY_RANK[rank].title;
-  let flavorText = pickRandom(FALLBACK_PENALTY_BY_RANK[rank].flavorTexts);
-  let task = pickRandom(FALLBACK_PENALTY_BY_RANK[rank].tasks);
-  let origin: 'ai' | 'system' = 'system';
-
+/** AI narration, or null. skipCache: the prompt is nearly static, and a cached answer would give
+ * two penalties within the gateway's 1-hour cache window the exact same narration. */
+const narrate = async (prompt: string): Promise<{ title: string; flavorText: string } | null> => {
   try {
-    const res = await aiGatewayClient.completeJson<RawPenaltyQuest>(
-      buildPenaltyPrompt(rank, profile.level, streak, durationMinutes),
-      // skipCache: real culprit behind "the AI didn't hit its limit but I still got the same
-      // quest" — the gateway's 1-hour response cache is keyed on the exact prompt+options, and
-      // this prompt is nearly static (rank/level/streak/duration), so two infractions within an
-      // hour at the same rank/streak were getting the SAME cached AI response back verbatim,
-      // regardless of temperature — a Penalty Quest must always be a fresh generation.
-      { temperature: 0.7, maxTokens: 350, thinkingBudget: 0, providerOverride: 'lab', skipCache: true }
-    );
-    if (res?.title && res?.flavorText && res?.task) {
-      title = truncateCleanly(String(res.title).trim(), 80);
-      flavorText = truncateCleanly(String(res.flavorText).trim(), 400);
-      task = truncateCleanly(String(res.task).trim(), 300);
-      origin = 'ai';
+    const res = await aiGatewayClient.completeJson<RawNarration>(prompt, {
+      temperature: 0.7,
+      maxTokens: 300,
+      thinkingBudget: 0,
+      providerOverride: 'lab',
+      skipCache: true,
+    });
+    if (res?.title && res?.flavorText) {
+      return {
+        title: truncateCleanly(String(res.title).trim(), 80),
+        flavorText: truncateCleanly(String(res.flavorText).trim(), 400),
+      };
     }
   } catch (error) {
-    console.warn('Penalty Quest AI fallback to System template:', error);
+    console.warn('Penalty narration AI fallback to System template:', error);
   }
+  return null;
+};
+
+const makeTasks = (specs: PenaltyTaskSpec[]): PenaltyTask[] =>
+  specs.map((s) => ({ id: crypto.randomUUID(), label: s.label, completed: false, domain: s.domain }));
+
+/** The Hunter's normal session length: their training program's, if they have one. */
+const sessionMinutes = (): number => {
+  try {
+    const program = JSON.parse(localStorage.getItem('wrp_training_program') || 'null');
+    const m = Number(program?.brief?.minutesPerSession);
+    return Number.isFinite(m) && m > 0 ? m : DEFAULT_SESSION_MINUTES;
+  } catch {
+    return DEFAULT_SESSION_MINUTES;
+  }
+};
+
+const generatePenaltyQuest = async (profile: UserProfile, streak: number): Promise<PenaltyQuest> => {
+  const rank = getHunterRank(profile.level);
+  const missed = getMissedYesterday(getTodayKeyLocal());
+  const specs = buildPenaltyTasks(missed, rank, sessionMinutes());
+  const situation = missed.length
+    ? `The Hunter left mandatory directives unfinished yesterday (consecutive miss #${streak}).`
+    : `The Hunter did not report to the System at all (consecutive miss #${streak}).`;
+  const story = await narrate(buildNarrationPrompt(situation, rank, profile.level, specs));
 
   return {
     id: crypto.randomUUID(),
     kind: 'penalty',
     source: 'daily',
-    title,
-    flavorText,
-    tasks: makeTasks([task]),
+    title: story?.title ?? PENALTY_TITLE_BY_RANK[rank],
+    flavorText: story?.flavorText ?? pickRandom(FALLBACK_PENALTY_FLAVOR_TEXTS),
+    tasks: makeTasks(specs),
     assignedAt: new Date().toISOString(),
-    deadlineMinutes: durationMinutes,
+    deadlineMinutes: penaltyDeadlineMinutes(specs),
     difficultyRank: rank,
     streakAtAssignment: streak,
-    origin,
+    origin: story ? 'ai' : 'system',
     debuff: debuffForStreak(streak),
   };
 };
 
-/** Seal-slip flavor text, keyed by nothing but pickRandom's own randomness — the task pool is
- * shared with FALLBACK_PENALTY_BY_RANK (same real-world difficulty tasks work fine regardless of
- * whether the trigger was a missed directive or a Seal slip), only the framing differs. */
-const buildFallbackSealSlipFlavorTexts = (sealName: string): string[] => [
-  `The Seal against "${sealName}" cracked, Hunter. The System does not let a crack go unanswered — a toll is now owed.`,
-  `You let "${sealName}" through. The System responds in kind — an ordeal, not a lecture.`,
-];
-
-const buildSealSlipPenaltyPrompt = (sealName: string, rank: HunterRank, level: number, durationMinutes: number): string => `
-Role: The System, from Solo Leveling, assigning a Penalty Quest to a Hunter whose Seal against a
-named weakness just slipped — this is a suppression failure, not a missed daily directive.
-Hunter: Rank ${rank}, Level ${level}. The weakness that broke through: "${sealName}".
-
-Design ONE real-world Penalty Quest:
-1. title: a short System-style quest name in brackets, e.g. "[PENALTY QUEST: DISCIPLINE PROTOCOL]".
-2. flavorText: 2-3 ominous, dramatic sentences in the System's clinical-but-epic voice, framing this
-   specifically as the consequence of the Seal against "${sealName}" breaking, not a missed task —
-   Sung Jinwoo's desert survival trial is the tone to match. Metaphorically harsh is fine, do not
-   describe actual danger.
-3. task: ONE concrete, safe, real-world task a real person can actually do, completable in roughly
-   ${durationMinutes} minutes, demanding genuine discipline (physical endurance, or an unbroken
-   focus/deep-work block) appropriate for Rank ${rank}. Never suggest anything dangerous, harmful,
-   or medically risky, and never reference the specific weakness itself in the task (e.g. don't
-   assign anything related to "${sealName}" as the task — the task is a general discipline trial,
-   the flavorText is what references the Seal).
-
-Return ONLY valid JSON (no markdown): {"title":"...","flavorText":"...","task":"..."}
-`.trim();
-
 /**
- * Penalty Quest for a Seal slip — an independent source from the Daily Quest one: its own
- * difficulty scaling (the SLIPPED SEAL's own Threat Rank, not the Hunter's overall Rank or any
- * streak — matching how the Seal's own slip consequences already scale by Threat Rank), its own
- * debuff table (DEBUFF_BY_RANK), and never escalates to a Detox Protocol (that streak-based
- * concept belongs specifically to the Daily Quest habit-formation loop). It DOES share the same
- * active-quest slot and blocking UI (SoloDailyQuestWindow) rather than a parallel one — but never
- * silently drops if that slot is occupied: see activateOrQueuePenaltyQuest.
+ * Penalty Quest for a Seal slip, an independent source from the Daily Quest one: scaled by the
+ * slipped Seal's own Threat Rank (not the Hunter's Rank or a streak), with its own debuff table
+ * (DEBUFF_BY_RANK), and never escalating to a Detox Protocol. It shares the active-quest slot and
+ * blocking UI, but never silently drops when that slot is taken (activateOrQueuePenaltyQuest).
+ * Its tasks are never physical: a habit slip is answered by understanding the cue.
  */
 export const assignPenaltyForSealSlip = async (sealName: string, threatRank: HunterRank): Promise<PenaltyQuest> => {
   const profile = getUserProfile();
   const rank = threatRank;
-  const durationMinutes = DURATION_MINUTES_BY_RANK[rank];
-
-  let title = FALLBACK_PENALTY_BY_RANK[rank].title;
-  let flavorText = pickRandom(buildFallbackSealSlipFlavorTexts(sealName));
-  let task = pickRandom(FALLBACK_PENALTY_BY_RANK[rank].tasks);
-  let origin: 'ai' | 'system' = 'system';
+  const specs = buildSealSlipTasks(rank);
 
   setPenaltyGenerating('seal');
+  let story: { title: string; flavorText: string } | null = null;
   try {
-    const res = await aiGatewayClient.completeJson<RawPenaltyQuest>(
-      buildSealSlipPenaltyPrompt(sealName, rank, profile.level, durationMinutes),
-      { temperature: 0.7, maxTokens: 350, thinkingBudget: 0, providerOverride: 'lab', skipCache: true }
+    story = await narrate(
+      buildNarrationPrompt(
+        `The Hunter's Seal against a named weakness ("${sealName}") just slipped. Frame it as a suppression failure to learn from.`,
+        rank,
+        profile.level,
+        specs
+      )
     );
-    if (res?.title && res?.flavorText && res?.task) {
-      title = truncateCleanly(String(res.title).trim(), 80);
-      flavorText = truncateCleanly(String(res.flavorText).trim(), 400);
-      task = truncateCleanly(String(res.task).trim(), 300);
-      origin = 'ai';
-    }
-  } catch (error) {
-    console.warn('Seal-slip Penalty Quest AI fallback to System template:', error);
   } finally {
     clearPenaltyGenerating();
   }
@@ -468,79 +348,75 @@ export const assignPenaltyForSealSlip = async (sealName: string, threatRank: Hun
     id: crypto.randomUUID(),
     kind: 'penalty',
     source: 'seal',
-    title,
-    flavorText,
-    tasks: makeTasks([task]),
+    title: story?.title ?? '[PENALTY QUEST: SEAL BREACH]',
+    flavorText: story?.flavorText ?? pickRandom(buildFallbackSealSlipFlavorTexts(sealName)),
+    tasks: makeTasks(specs),
     assignedAt: new Date().toISOString(),
-    deadlineMinutes: durationMinutes,
+    deadlineMinutes: penaltyDeadlineMinutes(specs),
     difficultyRank: rank,
     streakAtAssignment: 1,
-    origin,
+    origin: story ? 'ai' : 'system',
     debuff: DEBUFF_BY_RANK[rank],
     sourceDetail: sealName,
   };
 
-  // This Penalty Quest's own debuff (activateOrQueuePenaltyQuest, if it activates immediately)
-  // stacks alongside the Seal's own separate debuff (sealXpModifier, see seals.ts) — intentional,
-  // same as before: the Seal's own consequence is about that specific weakness, this one is the
-  // System's broader, felt consequence layered on top.
+  // Stacks alongside the Seal's own debuff (sealXpModifier, seals.ts) on purpose: that one is
+  // about the specific weakness, this one is the System's broader consequence.
   activateOrQueuePenaltyQuest(quest);
   return quest;
 };
 
-const buildFallbackDetoxTasks = (rank: HunterRank): string[] => {
-  const tier = FALLBACK_DETOX_BY_TIER[DETOX_TIER_BY_RANK[rank]];
-  return [
-    `Digital Curfew — zero phone/social media for the next ${tier.curfewHours} continuous hours.`,
-    `Single-Tasking Trial — one uninterrupted ${tier.focusMinutes}-minute focus block on a single task, no switching.`,
-    `Physical Reset — an unbroken ${tier.physicalMinutes}-minute physical session (walk, run, or circuit), no stopping.`,
-    'Reflection Log — write 3-5 sentences on what caused the slide, and one concrete change starting tomorrow.',
-  ];
-};
-
 const generateDetoxProtocol = async (profile: UserProfile, streak: number): Promise<PenaltyQuest> => {
   const rank = getHunterRank(profile.level);
-  const deadlineMinutes = FALLBACK_DETOX_BY_TIER[DETOX_TIER_BY_RANK[rank]].deadlineMinutes;
-
-  let title = '[SYSTEM INTERVENTION: DETOX PROTOCOL]';
-  let flavorText = pickRandom(FALLBACK_DETOX_FLAVOR_TEXTS);
-  let tasks = buildFallbackDetoxTasks(rank);
-  let origin: 'ai' | 'system' = 'system';
-
-  try {
-    const res = await aiGatewayClient.completeJson<RawDetoxProtocol>(
-      buildDetoxPrompt(rank, profile.level, streak),
-      // Same reasoning as generatePenaltyQuest's skipCache — a Detox Protocol must be a fresh
-      // generation every time, never a stale cached one from an earlier same-rank intervention.
-      { temperature: 0.7, maxTokens: 500, thinkingBudget: 0, providerOverride: 'lab', skipCache: true }
-    );
-    if (res?.title && res?.flavorText && Array.isArray(res.tasks) && res.tasks.length >= 3) {
-      title = truncateCleanly(String(res.title).trim(), 80);
-      flavorText = truncateCleanly(String(res.flavorText).trim(), 500);
-      tasks = res.tasks
-        .map((t) => truncateCleanly(String(t || '').trim(), 300))
-        .filter((t) => t.length > 0)
-        .slice(0, 5);
-      origin = 'ai';
-    }
-  } catch (error) {
-    console.warn('Detox Protocol AI fallback to System template:', error);
-  }
+  const specs = buildDetoxTasks(rank);
+  const story = await narrate(
+    buildNarrationPrompt(
+      `The Hunter has missed ${streak} consecutive days of mandatory directives: a slide, not a single lapse. This is a Detox Protocol, a reset of their routine.`,
+      rank,
+      profile.level,
+      specs
+    )
+  );
 
   return {
     id: crypto.randomUUID(),
     kind: 'detox',
     source: 'daily',
-    title,
-    flavorText,
-    tasks: makeTasks(tasks),
+    title: story?.title ?? '[SYSTEM INTERVENTION: DETOX PROTOCOL]',
+    flavorText: story?.flavorText ?? pickRandom(FALLBACK_DETOX_FLAVOR_TEXTS),
+    tasks: makeTasks(specs),
     assignedAt: new Date().toISOString(),
-    deadlineMinutes,
+    deadlineMinutes: DETOX_BY_TIER[DETOX_TIER_BY_RANK[rank]].deadlineMinutes,
     difficultyRank: rank,
     streakAtAssignment: streak,
     debuff: debuffForStreak(streak),
-    origin,
+    origin: story ? 'ai' : 'system',
   };
+};
+
+/**
+ * The Hunter declared themselves unfit for training: every unfinished physical task of the active
+ * and queued penalties is waived (marked done, relabelled). Clears the active one if nothing is left.
+ */
+export const waivePhysicalPenaltyTasks = (): void => {
+  const waive = (q: PenaltyQuest): PenaltyQuest => ({
+    ...q,
+    tasks: q.tasks.map((t) => (t.domain === 'physical' && !t.completed ? { ...t, label: UNFIT_RELIEF_LABEL, completed: true } : t)),
+  });
+  const queue = getPendingPenaltyQueue();
+  if (queue.length) savePendingPenaltyQueue(queue.map(waive));
+  const active = getActivePenaltyQuest();
+  if (!active) return;
+  const next = waive(active);
+  const remaining = next.tasks.find((t) => !t.completed);
+  if (remaining) {
+    saveActivePenaltyQuest(next);
+    return;
+  }
+  // Nothing left but the waived work: settle it through the normal path (streak reset, queue).
+  const last = next.tasks.find((t) => t.label === UNFIT_RELIEF_LABEL);
+  saveActivePenaltyQuest({ ...next, tasks: next.tasks.map((t) => (t === last ? { ...t, completed: false } : t)) });
+  if (last) completePenaltyTask(last.id);
 };
 
 /**

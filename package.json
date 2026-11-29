@@ -9,6 +9,7 @@
     "build:dev": "vite build --mode development && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "lint": "eslint .",
+    "test": "tsx --tsconfig tsconfig.app.json --test tests/*.test.ts",
     "preview": "vite preview"
   },
   "engines": {

@@ -128,6 +128,9 @@ export interface PenaltyTask {
   id: string;
   label: string;
   completed: boolean;
+  /** What kind of work this is (penalty-rules.ts). A 'physical' task is waived when the Hunter
+   * declares themselves unfit for training. Older saved quests have no domain. */
+  domain?: 'physical' | 'mental' | 'review';
 }
 
 /** A System-assigned punishment for a missed mandatory day OR a Seal slip — replaces the old

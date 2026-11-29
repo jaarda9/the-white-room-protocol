@@ -62,12 +62,13 @@ export function mandatoryFrom(key: DirectiveKey, rank: HunterRank): HunterRank |
  * Marks each system directive mandatory or optional for today's rank. Idempotent. Work
  * Sessions keep their chain unlock (filterVisibleQuests); only their bonus status changes.
  */
-export function applyRankLoad(quests: Quest[], rank: HunterRank, dateKey: string): Quest[] {
+export function applyRankLoad(quests: Quest[], rank: HunterRank, dateKey: string, options: { unfit?: boolean } = {}): Quest[] {
   return quests.map((q) => {
     if (q.origin !== 'system') return q;
     const key = getDirectiveKey(q);
     if (!key) return q;
-    const mandatory = isMandatoryAtRank(key, rank, dateKey);
+    // Declared unfit for training today (absences.ts declareUnfit): physical work is optional.
+    const mandatory = isMandatoryAtRank(key, rank, dateKey) && !(options.unfit && key === 'physical');
     const isWorkFloor = key === 'work2' || key === 'work3' || key === 'work4';
     const next: Quest = { ...q, isChainBonus: mandatory ? undefined : true };
     // Bonus Instant Dungeon floors are the classic "extra session"; every other optional

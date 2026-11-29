@@ -6,6 +6,7 @@
  * Reads whiteroom_physical_quest_logs (storage.ts), which keeps every logged day.
  */
 import type { PhysicalExerciseLog } from '@/lib/storage';
+import { isReturnWeek } from '@/lib/absences';
 
 const LOGS_KEY = 'whiteroom_physical_quest_logs';
 const REP_CEILING = 12;
@@ -82,6 +83,15 @@ export function overloadTarget(row: PhysicalExerciseLog, today: string): Overloa
   if (row.kind === 'flexibility') return null;
   const [last] = exerciseHistory(row.exercise, today);
   if (!last) return null;
+  // Return week after a declared unfit period (absences.ts): hold, don't progress.
+  if (isReturnWeek(today)) {
+    if (row.kind === 'cardio' || !Number.isFinite(last.topReps)) {
+      if (!(last.minutes > 0)) return null;
+      return { last: `${last.minutes} min`, target: `${Math.max(1, Math.round(last.minutes * 0.8))} min (return week)` };
+    }
+    const at = Number.isFinite(last.topWeight) ? ` @ ${fmtWeight(last.topWeight)}` : '';
+    return { last: `${last.topReps} reps${at}`, target: `${last.topReps} reps${at} (return week: hold)` };
+  }
   if (row.kind === 'cardio' || !Number.isFinite(last.topReps)) {
     if (!(last.minutes > 0)) return null;
     // Endurance: about +5%, at least one more minute, never more than 5 minutes at once.
