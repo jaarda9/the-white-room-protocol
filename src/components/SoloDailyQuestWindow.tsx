@@ -64,6 +64,7 @@ import PartyStrip from '@/components/PartyStrip';
 import { buildDailyReport, recordClear, type DailyReport } from '@/lib/daily-report';
 import { runEveningReview } from '@/lib/theia-evening';
 import MorningBriefCard from '@/components/MorningBriefCard';
+import ReadinessCard from '@/components/ReadinessCard';
 import { DAILY_CLEAR_XP, isDailyClearClaimed, markDailyClearClaimed, peekDayRank } from '@/lib/rank-load';
 
 interface Props {
@@ -623,7 +624,9 @@ export const SoloDailyQuestWindow = ({ profile, onProfileUpdated, onReturnToStat
         [Daily Quest: Training has arrived.]
       </div>
 
-      {/* Battle rhythm, morning half: intent + timed priorities (morning-brief.ts). */}
+      {/* Sleep + readiness check-in (readiness.ts), then the battle rhythm's morning half:
+          intent + timed priorities (morning-brief.ts). */}
+      <ReadinessCard />
       <MorningBriefCard />
 
       {/* GOAL Header with double underline */}

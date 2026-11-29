@@ -8,6 +8,7 @@ import { getEquippedTitleEffect } from './titles';
 import { getEffectiveSealXpMultiplier } from './seal-xp-modifier';
 import { getDeclaredAbsences, isDeclaredAbsentOn, isUnfitOn } from './absences';
 import { deloadExercises, isDeloadWeek } from './training-safety';
+import { getCheckIn, trainingAdjustment, trimExercises } from './readiness';
 import { decorateDirectives, getDirectiveKey, getMissedYesterday, recordDirectiveMisses } from './quest-content';
 import { applyRankLoad, DIRECTIVE_NAMES, isDailyClearClaimed, newlyMandatory, resolveDayRank, type HunterRank } from './rank-load';
 import { pushNotification } from './notifications';
@@ -706,8 +707,12 @@ export const applyVitalsRegeneration = (profile: UserProfile): { profile: UserPr
       try {
         const prevQuests = JSON.parse(prevQuestsRaw);
         if (Array.isArray(prevQuests) && prevQuests.length > 0) {
+          // A RED recovery day (readiness.ts) made the workout optional, even if the stored quest
+          // list was never re-read that day to carry the flag.
+          const wasRecoveryDay = trainingAdjustment(getCheckIn(profile.lastRestDate as string)) === 'recovery';
           hadIncompleteMandatory = prevQuests.some(
-            (q: any) => q.origin === 'system' && !q.completed && !q.isChainBonus
+            (q: any) =>
+              q.origin === 'system' && !q.completed && !q.isChainBonus && !(wasRecoveryDay && getDirectiveKey(q) === 'physical')
           );
         }
       } catch {}
@@ -1980,7 +1985,34 @@ function trainingProgramWeek(date: Date): number {
   }
 }
 
+/**
+ * The day's physical plan, adapted to that morning's readiness check-in (readiness.ts): AMBER
+ * keeps the intensity and trims ~30% of the volume, RED (within the weekly allowance) makes it a
+ * recovery day. Rest days are unchanged.
+ */
 export function getPhysicalDayPlan(date: Date): PhysicalDayPlan {
+  const plan = basePhysicalDayPlan(date);
+  if (plan.isRestDay) return plan;
+  const adjustment = trainingAdjustment(getCheckIn(getTodayKeyLocal(date)));
+  if (adjustment === 'trim') {
+    return {
+      ...plan,
+      title: `${plan.title} (Readiness Amber)`,
+      description: `${plan.description} · Readiness AMBER: same intensity, about 30% fewer sets.`,
+      exercisesList: plan.exercisesList ? trimExercises(plan.exercisesList) : plan.exercisesList,
+    };
+  }
+  if (adjustment === 'recovery') {
+    return {
+      ...plan,
+      title: `${plan.title} (Recovery Day)`,
+      description: `Readiness RED: recovery day. Mobility or an easy 20-30 minute walk; the full session is optional. Planned: ${plan.description}`,
+    };
+  }
+  return plan;
+}
+
+function basePhysicalDayPlan(date: Date): PhysicalDayPlan {
   const day = date.getDay(); // 0=Sunday ... 6=Saturday
   const config = getHunterProtocolConfig();
 
@@ -2448,7 +2480,9 @@ const decorateWithSystemContent = (quests: Quest[]): Quest[] => {
   const studyMins = effectiveMinutes('study', config.mentalPreferences?.dailyStudyMinutes || 30, adaptive);
   const meditationMins = effectiveMinutes('meditation', 10, adaptive);
   const unfit = isUnfitOn(todayKey);
-  const decorated = decorateDirectives(applyRankLoad(quests, rank, todayKey, { unfit }), {
+  // A RED readiness check-in within the weekly allowance (readiness.ts) is a recovery day.
+  const recoveryDay = !unfit && trainingAdjustment(getCheckIn(todayKey)) === 'recovery';
+  const decorated = decorateDirectives(applyRankLoad(quests, rank, todayKey, { unfit: unfit || recoveryDay }), {
     dateKey: todayKey,
     level,
     missedYesterday: getMissedYesterday(todayKey),
@@ -2457,12 +2491,13 @@ const decorateWithSystemContent = (quests: Quest[]): Quest[] => {
     studyTopic: chosenStudy(config),
     studyMins,
     meditationMins,
-  }).map((q) =>
-    // Declared unfit for training (absences.ts): the physical directive stays visible as optional.
-    unfit && q.origin === 'system' && getDirectiveKey(q) === 'physical'
-      ? { ...q, systemLine: '[OPTIONAL — DECLARED UNFIT] Recovery is the mission today. Light mobility only, if you feel up to it.' }
-      : q
-  );
+  }).map((q) => {
+    // Declared unfit (absences.ts) or a RED recovery day: the physical directive stays visible as optional.
+    if (q.origin !== 'system' || getDirectiveKey(q) !== 'physical') return q;
+    if (unfit) return { ...q, systemLine: '[OPTIONAL — DECLARED UNFIT] Recovery is the mission today. Light mobility only, if you feel up to it.' };
+    if (recoveryDay) return { ...q, systemLine: '[OPTIONAL — READINESS RED] Recovery day. Mobility or an easy walk; sleep early tonight.' };
+    return q;
+  });
   const minutesFor: Record<string, number> = { reading: readingMins, study: studyMins, meditation: meditationMins };
   const withDurations = decorated.map((q) => {
     // Levels only change at the reset, so this is the length the session had all day.

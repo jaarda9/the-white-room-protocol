@@ -82,6 +82,7 @@ export function getSyncedGenerationKeys(): string[] {
     'wrp_morning_brief', // morning-brief.ts: the day's intent + timed priorities (14 days)
     'wrp_retention_checks', // retention.ts: spaced retention checks for cleared subject directives
     'wrp_mental_skills_log', // mental-skills.ts: breathing / thought check / rehearsal drills (60 days)
+    'wrp_readiness', // readiness.ts: morning sleep + readiness check-ins (30 days)
     'wrp_study_progress', // study-progress.ts: Field Mastery bookmark/pace/mastery (file text stays on device)
     'wrp_intel', // intel-course.ts: active Intel course + lessons done + mastered courses
     'wrp_weekly_analysis', // theia-companion.ts: last weekly Combat Log analysis (one request a week)

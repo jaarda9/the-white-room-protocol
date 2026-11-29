@@ -15,6 +15,7 @@ import { requestSync } from '@/lib/sync-signal';
 import { removeSyncedKey } from '@/lib/synced-deletions';
 import { getUserProfile, saveUserProfile, getHunterRank, getTodayKeyLocal, PENDING_PENALTY_ASSIGNMENT_KEY } from '@/lib/storage';
 import { getMissedYesterday } from '@/lib/quest-content';
+import { getCheckIn, trainingAdjustment } from '@/lib/readiness';
 import {
   buildDetoxTasks,
   buildPenaltyTasks,
@@ -294,7 +295,12 @@ const sessionMinutes = (): number => {
 
 const generatePenaltyQuest = async (profile: UserProfile, streak: number): Promise<PenaltyQuest> => {
   const rank = getHunterRank(profile.level);
-  const missed = getMissedYesterday(getTodayKeyLocal());
+  const today = getTodayKeyLocal();
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  // Yesterday's workout was optional on a RED recovery day (readiness.ts): no remedial training for it.
+  const recoveryYesterday = trainingAdjustment(getCheckIn(getTodayKeyLocal(y))) === 'recovery';
+  const missed = getMissedYesterday(today).filter((k) => !(recoveryYesterday && k === 'physical'));
   const specs = buildPenaltyTasks(missed, rank, sessionMinutes());
   const situation = missed.length
     ? `The Hunter left mandatory directives unfinished yesterday (consecutive miss #${streak}).`
