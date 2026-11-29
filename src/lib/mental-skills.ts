@@ -19,7 +19,7 @@ export const MENTAL_SKILLS_EVENT = 'wrp:mental-skills-updated';
 export const DRILL_XP = 10;
 const RETENTION_DAYS = 60;
 
-export type DrillKind = 'breathing' | 'reframe' | 'rehearsal';
+export type DrillKind = 'breathing' | 'reframe' | 'rehearsal' | 'decision';
 
 // ---------------------------------------------------------------------------------------------
 // Tactical breathing
@@ -149,6 +149,8 @@ export interface DrillLog {
   stressAfter?: number;
   reframe?: ReframeEntry;
   rehearsal?: RehearsalEntry;
+  /** Decision Drill (decision-drills.ts): score and average decision time. */
+  decision?: { correct: number; total: number; avgSeconds: number };
 }
 
 export function getDrillLog(): DrillLog[] {

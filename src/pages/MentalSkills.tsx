@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Brain, Eye, Wind } from 'lucide-react';
+import { ArrowLeft, Brain, Eye, Timer, Wind } from 'lucide-react';
+import { buildDrill, DECISION_SECONDS, scoreDrill, type DrillQuestion, type DrillResult } from '@/lib/decision-drills';
 import { toast } from 'sonner';
 import { systemSound } from '@/lib/system-sound';
 import { addXP, getTodayKeyLocal, getUserProfile, saveUserProfile } from '@/lib/storage';
@@ -265,10 +266,142 @@ function RehearsalDrill() {
   );
 }
 
+/** Decision Drill: five timed scenarios, the principle after each answer. */
+function DecisionDrillPanel() {
+  const [drill, setDrill] = useState<DrillQuestion[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Array<number | null>>([]);
+  const [seconds, setSeconds] = useState<number[]>([]);
+  const [revealed, setRevealed] = useState(false);
+  const [left, setLeft] = useState(DECISION_SECONDS);
+  const startedAt = useRef(0);
+  // One answer per question, even if the clock fires again before React re-renders.
+  const answered = useRef(false);
+  const [result, setResult] = useState<DrillResult | null>(null);
+
+  const q = drill?.[index];
+
+  const answer = (choice: number | null) => {
+    if (!drill || revealed || answered.current) return;
+    answered.current = true;
+    const took = (Date.now() - startedAt.current) / 1000;
+    setAnswers((a) => [...a, choice]);
+    setSeconds((s) => [...s, took]);
+    setRevealed(true);
+    if (choice === q!.answer) systemSound.playSuccess();
+    else systemSound.playClick();
+  };
+
+  // The clock: a timeout counts as no answer.
+  useEffect(() => {
+    if (!drill || revealed) return;
+    answered.current = false;
+    startedAt.current = Date.now();
+    setLeft(DECISION_SECONDS);
+    const t = window.setInterval(() => {
+      const remaining = DECISION_SECONDS - Math.floor((Date.now() - startedAt.current) / 1000);
+      setLeft(Math.max(0, remaining));
+      if (remaining <= 0) answer(null);
+    }, 250);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drill, index, revealed]);
+
+  const start = () => {
+    systemSound.playClick();
+    setDrill(buildDrill(Date.now() % 2147483647));
+    setIndex(0);
+    setAnswers([]);
+    setSeconds([]);
+    setRevealed(false);
+    setResult(null);
+  };
+
+  const next = () => {
+    if (!drill) return;
+    if (index + 1 < drill.length) {
+      setIndex((i) => i + 1);
+      setRevealed(false);
+      return;
+    }
+    const r = scoreDrill(drill, answers, seconds);
+    setResult(r);
+    setDrill(null);
+    const first = logDrill({ date: getTodayKeyLocal(), kind: 'decision', decision: r });
+    reward('decision', first, 'DECISION DRILL');
+  };
+
+  if (!drill) {
+    return (
+      <div className="text-xs">
+        <p className="text-white/60 text-[11px]">
+          Observe, orient, decide, act. Five short situations, {DECISION_SECONDS} seconds each: pick the best first action, then
+          learn the principle. Safety and first-aid basics are not a substitute for a first-aid course.
+        </p>
+        {result && (
+          <div className="mt-2 p-2 border border-white/15 bg-black/30 rounded-[2px] text-[11px]">
+            Last drill: <span className="text-white font-bold">{result.correct}/{result.total}</span> correct · average{' '}
+            {result.avgSeconds}s per decision
+          </div>
+        )}
+        <div className="flex justify-end mt-2">
+          <button onClick={start} className={primaryBtn}>
+            [ {result ? 'RUN AGAIN' : 'START DRILL'} ]
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const chosen = answers[index];
+  return (
+    <div className="text-xs">
+      <div className="flex items-center justify-between text-[10px] text-white/50">
+        <span>
+          {index + 1} / {drill.length} · {q!.scenario.domain.toUpperCase()}
+        </span>
+        {!revealed && <span className={left <= 5 ? 'text-rose-300 font-bold' : 'text-cyan-200'}>{left}s</span>}
+      </div>
+      <p className="text-[12px] text-white mt-1.5 leading-relaxed">{q!.scenario.situation}</p>
+      <div className="grid gap-1 mt-2">
+        {q!.options.map((opt, i) => {
+          const isAnswer = i === q!.answer;
+          const style = !revealed
+            ? 'border-white/20 bg-black/30 hover:border-cyan-300 text-white/85'
+            : isAnswer
+              ? 'border-emerald-400 bg-emerald-950/30 text-emerald-100'
+              : i === chosen
+                ? 'border-rose-400 bg-rose-950/30 text-rose-100'
+                : 'border-white/10 text-white/40';
+          return (
+            <button key={opt} disabled={revealed} onClick={() => answer(i)} className={`text-left text-[11px] p-2 border rounded-[2px] transition-all ${style}`}>
+              {opt}
+            </button>
+          );
+        })}
+      </div>
+      {revealed && (
+        <>
+          <p className={`mt-2 text-[11px] font-bold ${chosen === q!.answer ? 'text-emerald-300' : 'text-rose-300'}`}>
+            {chosen === q!.answer ? 'GO' : chosen === null ? 'NO-GO · time ran out' : 'NO-GO'}
+          </p>
+          <p className="text-[11px] text-white/75 leading-relaxed">{q!.scenario.why}</p>
+          <div className="flex justify-end mt-2">
+            <button onClick={next} className={primaryBtn}>
+              [ {index + 1 < drill.length ? 'NEXT' : 'FINISH'} ]
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 const DRILLS: Array<{ kind: DrillKind; title: string; icon: typeof Wind; when: string }> = [
   { kind: 'breathing', title: 'Tactical Breathing', icon: Wind, when: 'Arousal control' },
   { kind: 'reframe', title: 'Thought Check', icon: Brain, when: 'Self-talk' },
   { kind: 'rehearsal', title: 'Mental Rehearsal', icon: Eye, when: 'Visualization' },
+  { kind: 'decision', title: 'Decision Drill', icon: Timer, when: 'Decisions under pressure' },
 ];
 
 /** /mental-skills: the three drills, today's progress, and what the log says about the Hunter. */
@@ -349,6 +482,7 @@ export default function MentalSkills() {
                   {d.kind === 'breathing' && <BreathingDrill />}
                   {d.kind === 'reframe' && <ReframeDrill />}
                   {d.kind === 'rehearsal' && <RehearsalDrill />}
+                  {d.kind === 'decision' && <DecisionDrillPanel />}
                 </div>
               )}
             </div>
