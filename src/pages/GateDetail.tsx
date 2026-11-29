@@ -438,6 +438,23 @@ export default function GateDetail() {
               chain directives are short training runs with their own clock, so player Gates only. */}
           {gate.origin !== 'theia-chain' && <GateMissionPanel gate={gate} />}
 
+          {/* THEIA directives are written like military training tasks: Task / Conditions /
+              Standard, days ordered crawl -> walk -> run, final day graded GO / NO-GO. */}
+          {gate.origin === 'theia-chain' && gate.tcs && (
+            <div className="border border-white/20 bg-black/30 rounded-[2px] p-3 mb-4 text-[10px] space-y-1">
+              <div className="tracking-[0.2em] text-white/60">TRAINING STANDARD</div>
+              <div>
+                <span className="text-cyan-300/80">CONDITIONS · </span>
+                <span className="text-white/80">{gate.tcs.conditions}</span>
+              </div>
+              <div>
+                <span className="text-emerald-300/80">STANDARD · </span>
+                <span className="text-white/80">{gate.tcs.standard}</span>
+              </div>
+              <div className="text-white/40">Crawl → walk → run. The final day is graded GO / NO-GO against the standard.</div>
+            </div>
+          )}
+
           {/* Milestones — revealed one at a time, like dungeon floors. Seeing the whole plan
               up front invites speedrunning it in one sitting instead of actually working
               through it, so anything past the current Wave stays sealed until it clears. */}

@@ -186,6 +186,9 @@ export interface Gate {
   updatedAt?: number;
   /** Player Gates: set once their unfinished tasks were moved to THEIA report verification. */
   reportVerified?: boolean;
+  /** theia-chain: Task / Conditions / Standard. The final day is graded GO / NO-GO against the
+   * standard (chain-gates.ts). Directives assigned before this existed have none. */
+  tcs?: { conditions: string; standard: string };
   /** Mission plan: intent, risks, PACE (mission-plan.ts). Player Gates only. */
   missionPlan?: MissionPlan;
   /** After-Action Review written when the Gate was cleared or breached (latest one). */

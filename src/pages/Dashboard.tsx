@@ -13,6 +13,7 @@ import RankAdvancementCeremony from '@/components/RankAdvancementCeremony';
 import GateCreationModal from '@/components/GateCreationModal';
 import SealsPanel from '@/components/SealsPanel';
 import SkillTreePanel from '@/components/SkillTreePanel';
+import RetentionCheckCard from '@/components/RetentionCheckCard';
 import { getGates, checkAndApplyGateBreaches, syncActiveGateTasks, GATES_UPDATED_EVENT, type Gate } from '@/lib/gates';
 import { checkAndAssignPendingPenalty } from '@/lib/penalty-system';
 import { spawnNextChainGateIfDue } from '@/lib/chain-gates';
@@ -379,6 +380,9 @@ export default function Dashboard() {
                   : '[No Gates declared]'}
               </p>
             </div>
+
+            {/* Spaced retention checks for cleared subject directives (retention.ts). */}
+            <RetentionCheckCard />
 
             {gates.length > 0 ? (
               <div className="flex flex-col divide-y divide-white/10 border border-white/30 rounded-[2px] mb-3">
