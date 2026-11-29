@@ -147,6 +147,29 @@ export function saveCheckIn(c: ReadinessCheckIn): boolean {
   return first;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sharing with the Party (opt-in, levels only: api/push.ts sharedReadiness)
+// ---------------------------------------------------------------------------------------------
+
+export const SHARE_READINESS_KEY = 'wrp_share_readiness';
+
+export const isReadinessShared = (): boolean => {
+  try {
+    return JSON.parse(localStorage.getItem(SHARE_READINESS_KEY) || 'false') === true;
+  } catch {
+    return false;
+  }
+};
+
+export function setReadinessShared(on: boolean): void {
+  try {
+    localStorage.setItem(SHARE_READINESS_KEY, JSON.stringify(on));
+  } catch {
+    // ignore
+  }
+  requestSync();
+}
+
 /** One line for THEIA's evening review. */
 export function describeReadiness(c: ReadinessCheckIn | null, avg: number | null): string {
   if (!c) return 'no readiness check-in today';

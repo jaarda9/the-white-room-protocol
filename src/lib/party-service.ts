@@ -13,6 +13,8 @@ export interface PartyMember {
   isYou: boolean;
   isLeader: boolean;
   today: { status: MemberStatus; done: number; total: number };
+  /** Today's readiness, only for members who share it (null = not shared; level null = no check-in yet). */
+  readiness?: { level: 'green' | 'amber' | 'red' | null; unfit: boolean } | null;
   coveredToday: boolean;
   coveredByYou: boolean;
   coverable: boolean;

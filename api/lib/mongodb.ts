@@ -689,3 +689,39 @@ export async function getDayRecord(subjectId: string, date: string): Promise<any
 export default function handler(req: any, res: any) {
   return res.status(200).json({ status: 'ok', service: 'mongodb-helper' });
 }
+
+// ---------------------------------------------------------------------------
+/**
+ * Team readiness (Party): a member's readiness for `dateKey`, read from their synced save, ONLY
+ * when they opted in to sharing it (src/lib/readiness.ts SHARE_READINESS_KEY). Levels only:
+ * never sleep hours or soreness.
+ *
+ * Returns null when not shared; level null when shared but no check-in yet that day.
+ * Pure (tests/shared-readiness.test.ts).
+ */
+
+const readSynced = (ls: any, key: string): any => {
+  const raw = ls?.[key];
+  if (typeof raw !== 'string') return raw ?? null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+export type SharedReadiness = { level: 'green' | 'amber' | 'red' | null; unfit: boolean };
+
+export function sharedReadiness(ls: any, dateKey: string): SharedReadiness | null {
+  if (readSynced(ls, 'wrp_share_readiness') !== true) return null;
+  const checkIns = readSynced(ls, 'wrp_readiness');
+  const today = Array.isArray(checkIns) ? checkIns.find((c: any) => c?.date === dateKey) : null;
+  const level = today && ['green', 'amber', 'red'].includes(today.level) ? (today.level as SharedReadiness['level']) : null;
+  const absences = readSynced(ls, 'wrp_declared_absences');
+  const unfit = Array.isArray(absences)
+    ? absences.some(
+        (a: any) => a?.kind === 'unfit' && typeof a.from === 'string' && typeof a.to === 'string' && a.from <= dateKey && dateKey <= a.to
+      )
+    : false;
+  return { level, unfit };
+}

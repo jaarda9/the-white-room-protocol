@@ -15,6 +15,7 @@ import {
   type PartyMember,
   type PartyState,
 } from '@/lib/party-service';
+import { isReadinessShared, setReadinessShared } from '@/lib/readiness';
 
 const STATUS_STYLE: Record<MemberStatus, { dot: string; label: string }> = {
   cleared: { dot: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]', label: 'CLEARED' },
@@ -26,6 +27,21 @@ const STATUS_STYLE: Record<MemberStatus, { dot: string; label: string }> = {
 const shell =
   'relative max-w-md w-full mx-auto bg-[#0a1b2e]/90 border-2 border-white/50 rounded-[4px] p-4 sm:p-6 text-white shadow-[0_0_30px_rgba(0,0,0,0.85),inset_0_0_24px_rgba(0,212,255,0.08)] backdrop-blur-md anime-dropdown font-mono';
 
+/** A teammate's shared readiness (nothing when they do not share it). */
+function ReadinessTag({ r }: { r: PartyMember['readiness'] }) {
+  if (!r) return null;
+  const [label, style] = r.unfit
+    ? ['UNFIT', 'border-rose-500/60 text-rose-300']
+    : r.level === 'green'
+      ? ['GREEN', 'border-emerald-500/60 text-emerald-300']
+      : r.level === 'amber'
+        ? ['AMBER', 'border-amber-400/60 text-amber-300']
+        : r.level === 'red'
+          ? ['RED', 'border-rose-500/60 text-rose-300']
+          : ['NO CHECK-IN', 'border-white/20 text-white/40'];
+  return <span className={`shrink-0 text-[9px] px-1.5 py-0.5 border bg-black/50 ${style}`}>{label}</span>;
+}
+
 export default function Party() {
   const navigate = useNavigate();
   const [state, setState] = useState<PartyState | null>(() => getCachedPartyState());
@@ -35,6 +51,7 @@ export default function Party() {
   const [showInvite, setShowInvite] = useState(false);
   const [hunters, setHunters] = useState<HunterEntry[]>([]);
   const [query, setQuery] = useState('');
+  const [shareReadiness, setShareReadiness] = useState(() => isReadinessShared());
 
   const refresh = useCallback(async () => {
     const next = await fetchPartyState();
@@ -280,12 +297,47 @@ export default function Party() {
                       {m.coveredToday ? ' · COVERED' : ''}
                     </span>
                   </span>
+                  <ReadinessTag r={m.readiness} />
                   <span className="shrink-0 text-[9px] px-1.5 py-0.5 border border-white/30 text-[#9fd3ff] bg-black/50">
                     {m.rank}-RANK
                   </span>
                   {memberActions(m)}
                 </div>
               ))}
+            </div>
+
+            {/* Team readiness: opt-in, levels only (api/push.ts sharedReadiness). */}
+            <div className="border border-white/20 bg-[#061424]/60 px-3 py-2 rounded-[2px] text-[10px] space-y-1.5">
+              {(() => {
+                const sharing = party.members.filter((m) => m.readiness);
+                const ready = sharing.filter((m) => !m.readiness!.unfit && (m.readiness!.level === 'green' || m.readiness!.level === 'amber'));
+                return (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="tracking-[0.2em] text-white/50">TEAM READINESS</span>
+                    <span className="text-white/80">
+                      {sharing.length === 0
+                        ? 'nobody shares it yet'
+                        : `${ready.length} of ${sharing.length} sharing ready to train`}
+                    </span>
+                  </div>
+                );
+              })()}
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="text-white/60">Share my readiness level (green / amber / red / unfit, never the details)</span>
+                <input
+                  type="checkbox"
+                  checked={shareReadiness}
+                  onChange={(e) => {
+                    systemSound.playClick();
+                    setReadinessShared(e.target.checked);
+                    setShareReadiness(e.target.checked);
+                    toast(e.target.checked ? 'Your party now sees your readiness level.' : 'Your readiness is private again.', {
+                      description: 'Teammates see it after your next sync.',
+                    });
+                  }}
+                  className="accent-cyan-400 w-4 h-4 shrink-0"
+                />
+              </label>
             </div>
 
             {party.coverProgress && (

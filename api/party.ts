@@ -10,6 +10,7 @@ import {
   subjectForHandle,
 } from './lib/mongodb.js';
 import { absencePredicate, getPushPrefs, localClock, sendPartyTransmission, toMinutes } from './push.js';
+import { sharedReadiness } from './lib/mongodb.js';
 
 /**
  * Parties — co-op accountability for 2–4 Hunters.
@@ -30,7 +31,9 @@ import { absencePredicate, getPushPrefs, localClock, sendPartyTransmission, toMi
  * member's missed day (once per party per week). Rewards are shared; penalties stay personal —
  * a broken bond only costs the bonus.
  *
- * What teammates see of each other: handle, name, rank, and today's status light. Nothing else.
+ * What teammates see of each other: handle, name, rank, and today's status light; plus today's
+ * readiness level (green / amber / red / unfit) only for members who opted in to sharing it.
+ * Nothing else.
  * Day outcomes come from dayRecords (api/lib/mongodb.ts), written on every save.
  */
 
@@ -336,6 +339,8 @@ async function buildState(db: any, me: string, now: Date) {
       isYou: isMe,
       isLeader: m.subjectId === party.leader,
       today: { status, done: Number(rec?.done) || 0, total: Number(rec?.total) || 0 },
+      // Opt-in only (sharedReadiness): null when this member does not share it.
+      readiness: sharedReadiness(p.ls, today),
       coveredToday: Boolean(pledge),
       coveredByYou: Boolean(pledge && pledge.coverer === me),
       coverable,
