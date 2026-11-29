@@ -60,6 +60,39 @@ export const FITNESS_TESTS: FitnessTestTemplate[] = [
     runKm: 3.2,
   },
   {
+    id: 'navy-seal-pst',
+    name: 'Navy SEAL Physical Screening Test (PST)',
+    summary:
+      'In one session: 500 yd swim (breaststroke or sidestroke), push-ups, sit-ups, pull-ups, 1.5-mile run, with rests between events. Needs a pool. Competitive scores sit well above the minimums: check the current official standard (MILPERSMAN 1220-410) and set your targets from it.',
+    events: [
+      { id: 'pst-swim', name: '500 yd swim (breaststroke / sidestroke)', unit: 'min', how: 'No overhand recovery, no standing or resting on the wall or lane lines. Time it (e.g. 10.5 = 10:30).', better: 'lower' },
+      { id: 'pst-push-ups', name: 'Push-ups in 2 minutes', unit: 'reps', how: 'Straight body, chest to fist height, full lockout; rest only in the up position.', better: 'higher' },
+      { id: 'pst-sit-ups', name: 'Sit-ups in 2 minutes', unit: 'reps', how: 'Feet held, hands at the ears, elbows to the knees, shoulder blades back to the floor.', better: 'higher' },
+      { id: 'pst-pull-ups', name: 'Pull-ups (max, no time limit)', unit: 'reps', how: 'Dead hang, chin over the bar, no kipping; the set ends when you drop.', better: 'higher' },
+      { id: 'pst-run', name: '1.5-mile run (2.4 km)', unit: 'min', how: 'Flat route or track, best effort (e.g. 9.5 = 9:30).', better: 'lower' },
+    ],
+    keyExercises: ['swimming-laps', 'easy-run', 'interval-runs', 'tempo-run', 'push-ups-standard', 'sit-ups', 'weighted-pull-ups'],
+    runEventId: 'pst-run',
+    runKm: 2.4,
+  },
+  {
+    id: 'sof-selection',
+    name: 'Special operations selection prep (universal)',
+    summary:
+      'What most selection courses share: long loaded marches, distance running, pull-ups, push-ups and a swim. Unit standards differ and change: check your own course\'s official requirements and set your targets from them.',
+    events: [
+      { id: 'sof-ruck', name: '12 km ruck march (record the load)', unit: 'min', how: 'Fast walk with the same load every test (write it down), no running.', better: 'lower' },
+      { id: 'sof-run', name: '8 km run', unit: 'min', how: 'Steady best effort on a known route (e.g. 38.5 = 38:30).', better: 'lower' },
+      { id: 'sof-pull-ups', name: 'Pull-ups (max)', unit: 'reps', how: 'Dead hang, chin over the bar, no kipping.', better: 'higher' },
+      { id: 'sof-push-ups', name: 'Push-ups in 2 minutes', unit: 'reps', how: 'Chest to fist height, full lockout.', better: 'higher' },
+      { id: 'sof-swim', name: '400 m swim (any stroke)', unit: 'min', how: 'Continuous, no resting on the wall. Skip it if your course has no swim.', better: 'lower' },
+    ],
+    keyExercises: ['rucking', 'easy-run', 'tempo-run', 'interval-runs', 'weighted-pull-ups', 'push-ups-standard', 'farmers-walk', 'swimming-laps'],
+    runEventId: 'sof-run',
+    runKm: 8,
+    ruckEventId: 'sof-ruck',
+  },
+  {
     id: 'load-carriage',
     name: 'Load-carriage march + run',
     summary: 'For selection courses and infantry entry: a timed ruck march and a timed run. Needs a backpack and some weight.',
