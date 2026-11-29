@@ -7,6 +7,7 @@
  */
 
 import { requestSync } from '@/lib/sync-signal';
+import { markWhatsNewSeen } from '@/lib/whats-new';
 
 export const GUIDE_STATE_KEY = 'wrp_guide_state';
 export const GUIDE_UPDATED_EVENT = 'wrp:guide-updated';
@@ -48,6 +49,8 @@ function saveGuideState(state: GuideState): void {
 /** New registration, or "Replay the System guide" from Profile. */
 export function startGuide(): void {
   saveGuideState({ tourPending: true, firstContact: true, seen: [] });
+  // The tour covers everything: no "what's new" card on top of it (whats-new.ts).
+  markWhatsNewSeen();
 }
 
 export function finishTour(): void {

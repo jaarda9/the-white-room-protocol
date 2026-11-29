@@ -14,6 +14,8 @@ export interface WeekInputs {
   sunday: string;
   /** Days of the week that have already started (1-7): the current week is partial. */
   daysElapsed: number;
+  /** Days of this week the Hunter has had an account (default 7): a mid-week joiner is not nagged. */
+  activeDays?: number;
   outcomes: Array<{ date: string; outcome: 'cleared' | 'missed' | 'excused' }>;
   checkIns: Array<{ date: string; sleepHours: number; level: 'green' | 'amber' | 'red' }>;
   briefs: Array<{ date: string; priorities: Array<{ done?: boolean }> }>;
@@ -106,7 +108,8 @@ export function buildWeeklyReport(i: WeekInputs): WeeklyReport {
   const improveP: Array<[number, string]> = [];
   const sustain = { push: (text: string, p = 5) => sustainP.push([p, text]) };
   const improve = { push: (text: string, p = 5) => improveP.push([p, text]) };
-  const enoughDays = i.daysElapsed >= 3;
+  const activeDays = Math.min(i.daysElapsed, i.activeDays ?? 7);
+  const enoughDays = activeDays >= 3;
 
   if (days.missed >= 2) improve.push(`${plural(days.missed, 'day')} missed: put the hardest directive first in each Morning Brief.`, 1);
   else if (days.cleared >= 4 && days.missed === 0) sustain.push(`${plural(days.cleared, 'day')} cleared, none missed.`, 1);
@@ -133,7 +136,7 @@ export function buildWeeklyReport(i: WeekInputs): WeeklyReport {
     const ratio = brief.done / brief.planned;
     if (ratio >= 0.8) sustain.push(`${brief.done} of ${brief.planned} Morning Brief priorities done.`, 3);
     else if (ratio < 0.6) improve.push(`${brief.done} of ${brief.planned} priorities done: plan fewer, and finish them.`, 5);
-  } else if (enoughDays && brief.days < Math.min(3, i.daysElapsed)) {
+  } else if (enoughDays && brief.days < Math.min(3, activeDays)) {
     improve.push(`Morning Brief written on ${plural(brief.days, 'day')}: write it before anything else.`, 6);
   }
 

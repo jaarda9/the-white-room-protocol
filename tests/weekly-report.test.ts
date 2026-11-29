@@ -89,6 +89,11 @@ test('benchmarks show met targets and the biggest gap', () => {
   assert.ok(r.sustain.some((l) => /Target met: Push-ups/.test(l)));
 });
 
+test('a Hunter who joined on Sunday is not nagged about the rest of the week', () => {
+  assert.deepEqual(buildWeeklyReport(base({ daysElapsed: 7, activeDays: 1 })).improve, []);
+  assert.ok(buildWeeklyReport(base({ daysElapsed: 7, activeDays: 4 })).improve.length > 0);
+});
+
 test('nothing logged early in the week does not nag', () => {
   const r = buildWeeklyReport(base({ daysElapsed: 1 }));
   assert.deepEqual(r.improve, []);

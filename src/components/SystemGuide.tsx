@@ -28,9 +28,9 @@ const STEPS: GuideStep[] = [
     title: 'DAILY QUEST',
     body: (
       <>
-        New directives arrive every day at midnight. Clear the mandatory ones, then press the check to claim EXP and
-        unlock <b>BONUS</b> directives. Leaving one unfinished means a <b>Penalty Quest</b>. Travelling or sick? Declare
-        an absence in your Profile first.
+        Start each day with the two buttons at the top: a quick <b>check-in</b> (your training adapts to your sleep) and
+        the <b>Morning Brief</b> (your plan). Clear the mandatory directives, then press the check to claim EXP. A missed
+        one means make-up work in a <b>Penalty Quest</b>. Sick? Report <b>Unfit for Training</b> in your Profile.
       </>
     ),
   },
@@ -49,8 +49,8 @@ const STEPS: GuideStep[] = [
     title: 'THE BAR BELOW',
     body: (
       <>
-        <b>COMMS</b>: messages and your Party. <b>SYSTEM</b>: notices, Seals, Skill Tree, Records and your Profile. Turn
-        on the <b>System Uplink</b> in your Profile to get reminders even when the app is closed.
+        <b>COMMS</b>: messages and your Party. <b>SYSTEM</b>: your <b>Weekly Report</b>, notices, Seals, Skill Tree,
+        Records and Profile. Turn on the <b>System Uplink</b> in your Profile to get reminders even when the app is closed.
       </>
     ),
   },

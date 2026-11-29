@@ -86,6 +86,7 @@ export function getSyncedGenerationKeys(): string[] {
     'wrp_effort_days', // field-fuel.ts: declared long effort days (extra energy + fuelling plan)
     'wrp_day_outcomes', // day-outcomes.ts: cleared / missed / excused per past day (Weekly Report)
     'wrp_share_readiness', // readiness.ts: opt-in to show today's readiness level to the Party
+    'wrp_whats_new_seen', // whats-new.ts: last "what's new" version seen (one card per update)
     'wrp_study_progress', // study-progress.ts: Field Mastery bookmark/pace/mastery (file text stays on device)
     'wrp_intel', // intel-course.ts: active Intel course + lessons done + mastered courses
     'wrp_weekly_analysis', // theia-companion.ts: last weekly Combat Log analysis (one request a week)
