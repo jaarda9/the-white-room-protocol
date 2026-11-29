@@ -175,14 +175,14 @@ const CONTENT: Record<Exclude<DirectiveKey, 'physical'>, DirectiveContent> = {
   },
   reflection: {
     name: () => 'Combat Log Review',
-    task: () => '10 minutes reviewing today: one victory, one error, one adjustment for tomorrow.',
+    task: () => "10-minute After-Action Review: this morning's plan against what happened. What to sustain, the gap and its cause, one thing to improve.",
     lines: [
-      'A Hunter who does not study his losses repeats them.',
-      'Identify the moment today you chose comfort over growth.',
-      'What did today cost you? What did it give you? Record both.',
-      'Name one thing you will do differently tomorrow. Be specific.',
+      'A Hunter who does not study the battle repeats it.',
+      'What was planned? What happened? Why the difference? Answer in that order.',
+      'Find the cause, not the culprit. Then fix the cause.',
+      'Name one thing you will do differently tomorrow. Be specific: what, and when.',
       'Review the battle, not the feelings about the battle.',
-      'If today were repeated 100 times, where would you be? Answer honestly.',
+      'Sustain what worked. A review that only lists failures is half a review.',
     ],
   },
   gratitude: {

@@ -14,6 +14,7 @@ import {
   type FieldNote,
 } from '@/lib/field-notes';
 import { runReadingCompanion } from '@/lib/theia-companion';
+import { describeBrief, getMorningBrief } from '@/lib/morning-brief';
 import { systemSound } from '@/lib/system-sound';
 
 interface Props {
@@ -183,6 +184,11 @@ export default function FieldNotePanel({ quest, onProfileUpdated }: Props) {
         <span className="ml-auto text-[9px] font-normal tracking-normal text-white/40">optional · +1 hidden {Object.keys(spec.bonus)[0]}</span>
       </div>
       <p className="mt-1 text-[11px] text-gray-300 leading-relaxed">{spec.prompt}</p>
+      {kind === 'reflection' && (
+        <p className="mt-1.5 text-[10px] text-cyan-200/70 leading-relaxed border-l-2 border-cyan-400/40 pl-2">
+          THE PLAN · {describeBrief(getMorningBrief(today))}
+        </p>
+      )}
       <div className="mt-2 space-y-1.5">
         {spec.fields.map((f, i) => (
           <div key={f.label} className="flex items-center gap-2">

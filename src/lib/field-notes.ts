@@ -2,7 +2,7 @@
  * Field notes — the optional proof at the end of a session (Phase A1).
  *
  *   Archive Access (reading)       → one-line takeaway
- *   Combat Log Review (reflection) → victory / error / adjustment
+ *   Combat Log Review (reflection) → After-Action Review: sustain / gap + cause / improve
  *   Ally Registry (gratitude)      → three lines
  *
  * Optional by design: the directive is complete without a note. Writing one pays a small hidden
@@ -57,12 +57,14 @@ export const FIELD_NOTE_SPECS: Record<FieldNoteKind, FieldNoteSpec> = {
   },
   reflection: {
     kind: 'reflection',
-    title: 'COMBAT LOG',
-    prompt: 'Record the battle, not the feelings about it.',
+    title: 'AFTER-ACTION REVIEW',
+    prompt: 'Plan against result. Facts, not feelings; causes, not excuses; no self-attack.',
+    // Same three lines as the old Combat Log (victory / error / adjustment), so older notes read
+    // the same way: what held, where the plan broke and why, what changes.
     fields: [
-      { label: 'VICTORY', placeholder: 'What went right today' },
-      { label: 'ERROR', placeholder: 'Where you chose comfort over growth' },
-      { label: 'ADJUSTMENT', placeholder: 'One specific change for tomorrow' },
+      { label: 'SUSTAIN', placeholder: 'What went to plan, and why: keep doing it' },
+      { label: 'GAP + CAUSE', placeholder: 'Where the day left the plan, and the real cause' },
+      { label: 'IMPROVE', placeholder: 'One specific change for tomorrow (what, when)' },
     ],
     bonus: { WIS: 1 },
   },
@@ -170,7 +172,7 @@ export function describeNote(n: FieldNote): string {
   if (n.kind === 'reading') return `Reading takeaway${n.context ? ` (${n.context})` : ''}: "${n.lines[0]}"`;
   if (n.kind === 'reflection') {
     const [v, e, a] = n.lines;
-    return `Combat log: ${[v && `victory "${v}"`, e && `error "${e}"`, a && `adjustment "${a}"`].filter(Boolean).join(', ')}`;
+    return `After-action review: ${[v && `sustain "${v}"`, e && `gap and cause "${e}"`, a && `improve "${a}"`].filter(Boolean).join(', ')}`;
   }
   return `Gratitude: ${n.lines.filter(Boolean).map((l) => `"${l}"`).join(', ')}`;
 }

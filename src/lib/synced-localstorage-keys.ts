@@ -79,6 +79,7 @@ export function getSyncedGenerationKeys(): string[] {
     'wrp_clear_streak', // daily-report.ts: consecutive days the clear reward was claimed
     'wrp_daily_variable', // daily-variable.ts: the Daily Variable per date (+ claimed flag)
     'wrp_daily_verdict', // theia-evening.ts: today's verdict (one AI request per day)
+    'wrp_morning_brief', // morning-brief.ts: the day's intent + timed priorities (14 days)
     'wrp_study_progress', // study-progress.ts: Field Mastery bookmark/pace/mastery (file text stays on device)
     'wrp_intel', // intel-course.ts: active Intel course + lessons done + mastered courses
     'wrp_weekly_analysis', // theia-companion.ts: last weekly Combat Log analysis (one request a week)
