@@ -9,6 +9,7 @@ import type { UserProfile, UserBodyMetrics, DietaryGoal } from '@/lib/types';
 import { DEFAULT_BODY_METRICS, getPhysicalDayPlan } from '@/lib/storage';
 import { requestSync } from '@/lib/sync-signal';
 import { deviceTimeZone, regionFromTimeZone } from '@/lib/region-from-timezone';
+import { effortPlan, getEffortDay, type EffortDay, type EffortPlan } from '@/lib/field-fuel';
 
 export const NUTRITION_PLAN_KEY = 'wrp_nutrition_plan';
 export const NUTRITION_LOG_KEY = 'wrp_nutrition_log';
@@ -222,6 +223,8 @@ export interface DayTargets extends CalculatedNutritionTargets {
   dayType: DayType;
   /** Carbs moved vs the flat target: + on training days, - on rest days, 0 with no rest days. */
   carbShift: number;
+  /** A declared long effort day (field-fuel.ts): what it adds and the fuelling plan. */
+  effort?: { day: EffortDay; plan: EffortPlan };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -249,7 +252,28 @@ export const applyTrendAdjustment = (base: CalculatedNutritionTargets): Calculat
   return { ...base, carbs, calories: base.calories + (carbs - base.carbs) * 4 };
 };
 
+/**
+ * The day's targets: training-aware carbs, the weigh-in trend, and, on a declared long effort
+ * day (field-fuel.ts), the extra energy for it (mostly carbohydrate) and its fluid needs.
+ */
 export const getDayTargets = (rawBase: CalculatedNutritionTargets, date: Date = new Date()): DayTargets => {
+  const targets = trainingDayTargets(rawBase, date);
+  const day = getEffortDay(getTodayKey(date));
+  if (!day) return targets;
+  const plan = effortPlan(day, targets.weightKg);
+  const extraFats = Math.round((plan.extraKcal * 0.15) / 9);
+  return {
+    ...targets,
+    dayType: 'training',
+    carbs: targets.carbs + plan.extraCarbs,
+    fats: targets.fats + extraFats,
+    calories: targets.calories + plan.extraCarbs * 4 + extraFats * 9,
+    waterLiters: Math.max(targets.waterLiters, plan.fluidLitresDay),
+    effort: { day, plan },
+  };
+};
+
+const trainingDayTargets = (rawBase: CalculatedNutritionTargets, date: Date): DayTargets => {
   const base = applyTrendAdjustment(rawBase);
   const dayType = dayTypeFor(date);
   let rest = 0;
