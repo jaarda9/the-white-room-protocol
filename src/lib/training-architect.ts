@@ -23,6 +23,7 @@ import {
 import { createGate, guessAttributeFromText, type GateDuration } from '@/lib/gates';
 import { requestSync } from '@/lib/sync-signal';
 import { removeSyncedKey } from '@/lib/synced-deletions';
+import { conflictsWithLimits, enforceTrainingSafety, HARD_PATTERN_SETS, MAX_SETS_PER_SESSION } from '@/lib/training-safety';
 
 export const TRAINING_PROGRAM_KEY = 'wrp_training_program';
 /** Fired on this device whenever the program changes (synced restores fire wrp:quests-updated). */
@@ -92,10 +93,14 @@ const BAR_IDS = new Set(['weighted-pull-ups', 'chin-ups', 'inverted-rows', 'hang
 const DIP_STATION_IDS = new Set(['chest-dips', 'parallel-bar-dips-tricep']);
 const GYM_ONLY_EXTRAS = new Set(['battle-ropes', 'svend-press', 'stability-ball-leg-curl', 'foam-rolling-full', 'ab-wheel-rollout', 'jump-rope-conditioning']);
 
-/** The exercises this Hunter can actually do, given where they train and what they own. */
-export function allowedExercises(brief: Pick<TrainingBrief, 'place' | 'gear'>): ExerciseDefinition[] {
+/**
+ * The exercises this Hunter can actually do, given where they train, what they own, and the
+ * injuries / limits they stated (training-safety.ts): an excluded exercise never reaches THEIA's
+ * catalog, the baseline plan, or a swap.
+ */
+export function allowedExercises(brief: Pick<TrainingBrief, 'place' | 'gear'> & { limits?: string }): ExerciseDefinition[] {
   const gear = new Set(brief.gear);
-  return EXERCISE_LIBRARY.filter((e) => {
+  return EXERCISE_LIBRARY.filter((e) => !conflictsWithLimits(e.name, brief.limits || '')).filter((e) => {
     if (e.id === 'swimming-laps') return gear.has('pool');
     if (brief.place === 'gym') return true;
     // home
@@ -293,7 +298,10 @@ ${prev}
 2. DESIGN one training week with EXACTLY ${brief.daysPerWeek} training days and the other days as rest. Use day
    numbers 0-6 (0 = Sunday, 1 = Monday ... 6 = Saturday) and spread rest between hard days. Each session must fit
    ${brief.minutesPerSession} minutes: 4-7 exercises. Use ONLY exercise ids from the catalog below. Avoid anything
-   that conflicts with the injuries/limits.
+   that conflicts with the injuries/limits. At most ${MAX_SETS_PER_SESSION[brief.level]} strength sets per session. Never
+   train the same pattern (lower body, push, pull) hard (${HARD_PATTERN_SETS}+ sets) on two consecutive days.${
+     previous ? '\n   Weekly strength sets and cardio minutes may rise by at most 10% over the current plan.' : ''
+   }
 3. PHASES: 2-4 phases totalling 6-12 weeks (name, weeks, focus).
 4. BENCHMARKS: 3-5 measurable tests that show progress toward the goal, doable with the Hunter's equipment
    (name, unit such as reps/seconds/minutes/meters, how to do it in one sentence, better = "higher" or "lower").
@@ -415,12 +423,17 @@ export async function designProgram(briefIn: Partial<TrainingBrief>, previous?: 
       maxRetries: 1,
     });
     const program = normalizeProgram(raw, brief, previous);
-    if (program) return { ...base, ...program };
+    if (program) return { ...base, ...program, split: enforceTrainingSafety(program.split, brief.level, previous?.split) };
   } catch (e) {
     console.warn('[Training Architect] THEIA unreachable, building a System baseline plan:', e);
   }
   const fallback = baselineProgram(brief);
-  return { ...base, ...fallback, benchmarks: previous ? previous.benchmarks : fallback.benchmarks };
+  return {
+    ...base,
+    ...fallback,
+    split: enforceTrainingSafety(fallback.split, brief.level, previous?.split),
+    benchmarks: previous ? previous.benchmarks : fallback.benchmarks,
+  };
 }
 
 /** Another exercise of the same category the Hunter can do, not already in that day. */

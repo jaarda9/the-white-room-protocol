@@ -7,6 +7,7 @@ import { recordOverdriveSession, getUnlockedAchievements } from './achievements'
 import { getEquippedTitleEffect } from './titles';
 import { getEffectiveSealXpMultiplier } from './seal-xp-modifier';
 import { getDeclaredAbsences, isDeclaredAbsentOn, isUnfitOn } from './absences';
+import { deloadExercises, isDeloadWeek } from './training-safety';
 import { decorateDirectives, getDirectiveKey, getMissedYesterday, recordDirectiveMisses } from './quest-content';
 import { applyRankLoad, DIRECTIVE_NAMES, isDailyClearClaimed, newlyMandatory, resolveDayRank, type HunterRank } from './rank-load';
 import { pushNotification } from './notifications';
@@ -1963,6 +1964,22 @@ export const savePhysicalQuestLog = (questId: string, date: string, rows: Physic
   }
 };
 
+/** Week number (1-based) of the active training program on `date`, 0 when there is none. */
+function trainingProgramWeek(date: Date): number {
+  try {
+    const program = JSON.parse(localStorage.getItem('wrp_training_program') || 'null');
+    const start = typeof program?.startDate === 'string' ? program.startDate : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return 0;
+    const [y, m, d] = start.split('-').map(Number);
+    const days = Math.round(
+      (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - new Date(y, m - 1, d).getTime()) / 86_400_000
+    );
+    return days < 0 ? 0 : Math.floor(days / 7) + 1;
+  } catch {
+    return 0;
+  }
+}
+
 export function getPhysicalDayPlan(date: Date): PhysicalDayPlan {
   const day = date.getDay(); // 0=Sunday ... 6=Saturday
   const config = getHunterProtocolConfig();
@@ -1989,14 +2006,17 @@ export function getPhysicalDayPlan(date: Date): PhysicalDayPlan {
       };
     }
 
-    const exList = customDay.exercises || [];
+    // Every 4th week of a THEIA training program is a deload week (training-safety.ts). Read raw:
+    // training-architect.ts imports this file.
+    const deload = isDeloadWeek(trainingProgramWeek(date));
+    const exList = deload ? deloadExercises(customDay.exercises || []) : customDay.exercises || [];
     const desc =
       exList.length > 0
         ? exList.map((e) => e.name).join(' • ')
         : `Hunter Custom Regimen: ${customDay.focus || 'Physical Conditioning'}`;
 
     return {
-      title: `${dName} Protocol — ${customDay.focus || 'Custom Conditioning'}`,
+      title: `${dName} Protocol — ${customDay.focus || 'Custom Conditioning'}${deload ? ' (Deload Week: ~40% less volume)' : ''}`,
       description: desc,
       duration: Math.max(30, exList.length * 10),
       xp: Math.min(70, Math.max(40, exList.length * 10)),
